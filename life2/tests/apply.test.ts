@@ -300,7 +300,8 @@ describe("apply", () => {
     run("20260101-120000", true);
     // patch(1) calls belong to the diff steps, which run with no extra environment.
     const steps = calls.map((c, i) => ({ c, e: envs[i]! })).filter(({ c }) => c[0] !== "patch");
-    expect(steps.map(({ c }) => c[1]!.split("/").pop())).toEqual(["install.sh", "Services.ts", "InstallAll.ts", "ActivateImports.ts", "Doctor.ts"]);
+    // "run" is pulse-ui-build: `bun run --cwd <Observability> build`.
+    expect(steps.map(({ c }) => c[1]!.split("/").pop())).toEqual(["install.sh", "Services.ts", "InstallAll.ts", "ActivateImports.ts", "run", "Doctor.ts"]);
     for (const { e } of steps) {
       expect(e.CLAUDE_CONFIG_DIR).toBe(cfg);
       expect(e.LIFEOS_CONFIG_DIR).toBe(`${home}/life2-data`);
