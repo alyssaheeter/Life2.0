@@ -1,0 +1,172 @@
+diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
+--- a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
++++ b/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
+@@ -26,8 +26,64 @@
+   openSession: boolean;
+   /** The project ISA's standing, computed server-side at request time; null when there is no ISA. */
+   isa?: ProjectIsa | null;
++  /** The milestone ladder from the project's PROJECT.md, read server-side; null when there is none. */
++  milestones?: ProjectMilestone[] | null;
+ }
+ 
++export interface ProjectMilestone {
++  id: string;
++  stage: string;
++  title: string;
++  doneWhen: string;
++  status: string;
++  date: string;
++}
++
++const STEP_META: Record<string, { mark: string; className: string }> = {
++  done: { mark: "✓", className: "text-[var(--ok)]" },
++  doing: { mark: "●", className: "text-[var(--warn)]" },
++  todo: { mark: "○", className: "text-ink-3" },
++  dropped: { mark: "–", className: "text-ink-3 line-through opacity-60" },
++};
++
++/** The ladder: one line per milestone in file order, with its status mark, id, title and date. */
++function MilestoneLadder({ steps }: { steps: ProjectMilestone[] }) {
++  // A status cell may carry a note after its word ("doing [inferred — verify] — …"): the word sets the mark,
++  // the full cell goes in the tooltip, and a * flags that there is a note to read.
++  const key = (s: ProjectMilestone) => s.status.split(/\s/)[0] ?? "";
++  const counted = steps.filter((s) => key(s) !== "dropped");
++  const done = counted.filter((s) => key(s) === "done").length;
++  return (
++    <div className="flex flex-col gap-1">
++      <div className="text-ink-3 text-[11px] uppercase tracking-wide">
++        Milestones · {done}/{counted.length} done
++      </div>
++      <ol className="flex flex-col gap-0.5 text-[12.5px] leading-snug">
++        {steps.map((s, i) => {
++          const k = key(s);
++          const meta = STEP_META[k] ?? { mark: "?", className: "text-ink-3" };
++          const noted = s.status.trim() !== k;
++          return (
++            <li
++              key={`${s.id}-${i}`}
++              className={`flex items-baseline gap-1.5 min-w-0 ${k === "dropped" ? "opacity-60" : ""}`}
++              title={[s.stage && `Stage: ${s.stage}`, `Status: ${s.status || "not set"}`, s.doneWhen && `Done when: ${s.doneWhen}`].filter(Boolean).join("\n")}
++            >
++              <span className={`shrink-0 w-3 text-center ${meta.className}`}>{meta.mark}</span>
++              {s.id && <code className="shrink-0 text-ink-3 text-[11px]">{s.id}</code>}
++              <span className={`min-w-0 truncate ${k === "doing" ? "text-ink-1" : "text-ink-2"} ${k === "dropped" ? "line-through" : ""}`}>
++                {s.title}
++                {noted && <span className="text-[var(--warn)]"> *</span>}
++              </span>
++              {s.date && <span className="shrink-0 ml-auto text-ink-3 text-[11px] tabular-nums">{s.date}</span>}
++            </li>
++          );
++        })}
++      </ol>
++    </div>
++  );
++}
++
+ export interface ProjectIsa {
+   path: string;
+   template: string;
+@@ -173,6 +229,9 @@
+ 
+             {/* Stack / description */}
+             {p.stack && <div className="text-ink-2 text-sm leading-snug line-clamp-3">{p.stack}</div>}
++
++            {/* Milestone ladder — only when the project's PROJECT.md has a milestone table */}
++            {p.milestones && p.milestones.length > 0 && <MilestoneLadder steps={p.milestones} />}
+ 
+             {/* Path + deploy — sensitive (local paths, deploy commands may carry
+                 secrets); marked data-sensitive so Observer mode blurs them. */}
+diff --git a/LIFEOS/PULSE/modules/projects.ts b/LIFEOS/PULSE/modules/projects.ts
+--- a/LIFEOS/PULSE/modules/projects.ts
++++ b/LIFEOS/PULSE/modules/projects.ts
+@@ -51,8 +51,23 @@
+    * no ISA.md there. Optional so the pure parsers stay unchanged; read() fills it.
+    */
+   isa?: ProjectIsa | null;
++  /**
++   * The project's milestone ladder, read from <path>/PROJECT.md § Milestones at
++   * request time. null when there is no PROJECT.md or no milestone table there.
++   */
++  milestones?: ProjectMilestone[] | null;
+ }
+ 
++/** One row of a PROJECT.md milestone table, in file order. */
++export interface ProjectMilestone {
++  id: string; // e.g. M-AD-02
++  stage: string; // Build / Ship / Run, as written
++  title: string; // the Milestone cell
++  doneWhen: string; // the "Done when" cell
++  status: string; // done / doing / todo / dropped, lowercased as written
++  date: string; // the Date cell, "" when blank
++}
++
+ /** One project ISA's template standing and last checkup (ISA 20261012, F4). */
+ export interface ProjectIsa {
+   path: string; // absolute path of the ISA.md that was read
+@@ -286,9 +301,64 @@
+   return null;
+ }
+ 
+-/** Attach the ISA standing to every project; a project with no path gets null. */
++/**
++ * Parse the first table under `## Milestones` in a PROJECT.md. Columns are found
++ * by header name (ID, Stage, Milestone, Done when, Status, Date), so their order
++ * may change. Pure; returns null when there is no such section or table.
++ */
++export function parseMilestones(md: string): ProjectMilestone[] | null {
++  const sec = md.match(/^##\s+Milestones\b[^\n]*\n([\s\S]*?)(?=\n##\s|(?![\s\S]))/m);
++  if (!sec) return null;
++  const rows = sec[1].split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim().startsWith("|"));
++  if (rows.length < 2) return null;
++  const head = splitRow(rows[0]).map((h) => h.toLowerCase());
++  const col = (name: string) => head.findIndex((h) => h === name);
++  const at = { id: col("id"), stage: col("stage"), title: col("milestone"), doneWhen: col("done when"), status: col("status"), date: col("date") };
++  if (at.title < 0 || at.status < 0) return null;
++  const cell = (cells: string[], i: number) => (i >= 0 && i < cells.length ? cells[i].replace(/\*\*/g, "").replace(/`/g, "").trim() : "");
++  const out: ProjectMilestone[] = [];
++  for (const row of rows.slice(1)) {
++    if (isSeparator(row)) continue;
++    const cells = splitRow(row);
++    const title = cell(cells, at.title);
++    if (!title) continue;
++    out.push({
++      id: cell(cells, at.id),
++      stage: cell(cells, at.stage),
++      title,
++      doneWhen: cell(cells, at.doneWhen),
++      status: cell(cells, at.status).toLowerCase(),
++      date: cell(cells, at.date),
++    });
++  }
++  return out.length ? out : null;
++}
++
++/**
++ * Read <path>/PROJECT.md and parse its milestone ladder. A relative path cell
++ * (`PROJECTS/<slug>/`) resolves under the USER folder. Read-only and fail-soft.
++ */
++export function readProjectMilestones(pathCell: string): ProjectMilestone[] | null {
++  const cell = stripBackticks(pathCell ?? "").split(/\s/)[0] ?? "";
++  if (!cell || cell === "—" || cell === "-") return null;
++  const dir = cell.startsWith("/") || cell.startsWith("~") ? expandHome(cell) : join(USER_DIR, cell);
++  const file = join(dir, "PROJECT.md");
++  if (!existsSync(file)) return null;
++  try {
++    return parseMilestones(readFileSync(file, "utf8"));
++  } catch (err) {
++    console.warn(`[${MODULE_NAME}] could not read ${file}: ${String(err)}`);
++    return null;
++  }
++}
++
++/** Attach the ISA standing and milestone ladder to every project; a project with no path gets null for both. */
+ export function withIsa(projects: Project[]): Project[] {
+-  return projects.map((p) => ({ ...p, isa: p.path ? readProjectIsa(p.path) : null }));
++  return projects.map((p) => ({
++    ...p,
++    isa: p.path ? readProjectIsa(p.path) : null,
++    milestones: p.path ? readProjectMilestones(p.path) : null,
++  }));
+ }
+ 
+ // ── Module contract ──────────────────────────────────────────────────────────

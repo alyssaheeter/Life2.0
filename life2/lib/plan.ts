@@ -129,8 +129,19 @@ export const UPSTREAM_PATCHES = [
  * pulse-relocation: Pulse hard-codes ~/.claude in its backend, modules, jobs and launch template, so Pulse from a
  * side-by-side install reads the primary install. The fix resolves the config root through LIFEOS/TOOLS/Paths.ts
  * (getClaudeDir) and $LIFEOS_DIR, so a relocated install runs its own Pulse.
+ *
+ * pulse-projects-ladder (ADR-034): the Projects card shows only the PROJECTS.md progress cell, clamped to three lines.
+ * The fix reads each project's PROJECT.md § Milestones table in the projects module and draws the ladder on the card.
+ * It touches no line the relocation diff touches, so the two apply in either order. Upstream ships Pulse's front end
+ * prebuilt, so `pulse-ui-build` rebuilds it after the diffs.
  */
-export const UPSTREAM_DIFFS = [{ id: "pulse-relocation", file: "life2/patches/pulse-relocation.diff" }] as const;
+export const UPSTREAM_DIFFS = [
+  { id: "pulse-relocation", file: "life2/patches/pulse-relocation.diff" },
+  { id: "pulse-projects-ladder", file: "life2/patches/pulse-projects-ladder.diff" },
+] as const;
+
+/** Pulse's front end, relative to the config root; upstream ships it as a prebuilt static export in `out/`. */
+export const PULSE_UI_REL = "LIFEOS/PULSE/Observability";
 
 /**
  * Upstream components listed as non-launchd that still schedule a background job. On macOS, deploying "statusline"
@@ -703,6 +714,16 @@ export function buildPlanDetailed(
   for (const d of UPSTREAM_DIFFS) {
     steps.push({ id: `diff:${d.id}`, describe: `apply the ${d.id} fix (${d.file}) to the installed copy`, kind: "diff", patchFile: `${env.repoRoot}/${d.file}` });
   }
+  // A diff to Pulse's front-end source shows only after a rebuild of its static export. Advisory: a failed build
+  // leaves the previous export in place and is reported, never fatal.
+  steps.push({
+    id: "pulse-ui-build",
+    describe: `rebuild Pulse's front end (${PULSE_UI_REL}) so the diffs above show`,
+    kind: "run",
+    argv: ["bun", "run", "--cwd", `${configRoot}/${PULSE_UI_REL}`, "build"],
+    env: runEnv,
+    advisory: true,
+  });
 
   const launcher = launcherFile(p, env, configRoot, dataHome);
   steps.push({

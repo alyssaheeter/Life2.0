@@ -80,6 +80,8 @@ describe("buildPlan", () => {
       "activate-imports",
       "patch:statvs-leading-dash-slug",
       "diff:pulse-relocation",
+      "diff:pulse-projects-ladder",
+      "pulse-ui-build",
       "launcher",
       "doctor",
     ]);
@@ -414,12 +416,44 @@ describe("upstream diffs", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  test("the Pulse relocation diff only touches LIFEOS/PULSE and names no person, home folder or address", () => {
-    const text = readFileSync(join(import.meta.dir, "..", "..", "life2/patches/pulse-relocation.diff"), "utf8");
-    const files = [...text.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm)].map((m) => m[1]!);
-    expect(files.length).toBeGreaterThan(0);
-    expect(files.every((f) => f.startsWith("LIFEOS/PULSE/"))).toBe(true);
-    expect(text).not.toMatch(/\/Users\/[^/\s]+|\/home\/[a-z]|@[a-z0-9-]+\.[a-z]{2,}/i);
+  test("every Pulse diff only touches LIFEOS/PULSE and names no person, home folder or address", () => {
+    for (const d of UPSTREAM_DIFFS) {
+      const text = readFileSync(join(import.meta.dir, "..", "..", d.file), "utf8");
+      const files = [...text.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm)].map((m) => m[1]!);
+      expect(files.length).toBeGreaterThan(0);
+      expect(files.every((f) => f.startsWith("LIFEOS/PULSE/"))).toBe(true);
+      expect(text).not.toMatch(/\/Users\/[^/\s]+|\/home\/[a-z]|@[a-z0-9-]+\.[a-z]{2,}/i);
+    }
+  });
+
+  test("the diffs stack in plan order, and the ladder parser reads a PROJECT.md milestone table", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "life2-stack-"));
+    // hooks/ too: the projects module's imports reach into it.
+    for (const sub of ["LIFEOS", "hooks"]) cpSync(join(import.meta.dir, "..", "..", "LifeOS/install", sub), join(dir, sub), { recursive: true });
+    for (const d of UPSTREAM_DIFFS) {
+      const r = Bun.spawnSync(["patch", "-p1", "-s", "-f", "-F", "0", "-N", "-d", dir, "-i", join(import.meta.dir, "..", "..", d.file)]);
+      expect(r.exitCode).toBe(0);
+    }
+    const mod = await import(join(dir, "LIFEOS/PULSE/modules/projects.ts"));
+    const md = [
+      "# X", "", "## Milestones",
+      "| ID | Stage | Milestone | Done when | Status | Date |",
+      "|---|---|---|---|---|---|",
+      "| M-X-01 | Build | **First** | `a` works | done | 2026-10-17 |",
+      "| M-X-02 | Build | Second | b works | Doing | |",
+      "| M-X-03 | Ship | Third | c works | dropped | 2026-12-02 |",
+      "", "## Scope", "| not | a | milestone |",
+    ].join("\n");
+    expect(mod.parseMilestones(md)).toEqual([
+      { id: "M-X-01", stage: "Build", title: "First", doneWhen: "a works", status: "done", date: "2026-10-17" },
+      { id: "M-X-02", stage: "Build", title: "Second", doneWhen: "b works", status: "doing", date: "" },
+      { id: "M-X-03", stage: "Ship", title: "Third", doneWhen: "c works", status: "dropped", date: "2026-12-02" },
+    ]);
+    expect(mod.parseMilestones("# X\n\n## Scope\ntext")).toBeNull();
+    expect(mod.parseMilestones("## Milestones\n| ID | Title |\n|---|---|\n| a | b |")).toBeNull();
+    const board = readFileSync(join(dir, "LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx"), "utf8");
+    expect(board).toContain("<MilestoneLadder steps={p.milestones} />");
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
