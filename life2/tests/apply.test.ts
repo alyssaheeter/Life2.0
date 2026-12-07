@@ -213,7 +213,9 @@ describe("apply", () => {
     run("20260101-120000", true);
     const p = Bun.spawnSync(["bun", `${cfg}/hooks/life2/ZoneGuard.hook.ts`], {
       stdin: new TextEncoder().encode(JSON.stringify({ tool_name: "Read", tool_input: { file_path: `${home}/Records/a.txt` }, cwd: home })),
-      env: { ...process.env, CLAUDE_CONFIG_DIR: cfg },
+      // LIFE2_ZONES overrides the rules path; a developer's own value would make the copied hook
+      // read the real zones.json instead of the one this test installed.
+      env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, LIFE2_ZONES: "" },
       stdout: "pipe",
     });
     expect(p.stdout.toString()).toContain('"permissionDecision":"deny"');
