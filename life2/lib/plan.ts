@@ -136,8 +136,8 @@ export const UPSTREAM_PATCHES = [
  * prebuilt, so `pulse-ui-build` rebuilds it after the diffs.
  *
  * pulse-jobs (ADR-041): a generic /jobs page with move/pass over a tracker CSV named in USER/PULSE/jobs.json (or
- * JOBS_TRACKER). New files under modules/jobs/ plus a loader and a route in pulse.ts; empty by default and no front-end
- * rebuild, since the page is served by the module.
+ * JOBS_TRACKER). New files under modules/jobs/, a loader and a route in pulse.ts, and a JOBS tab in nav-manifest.ts (the
+ * pulse-ui-build step after the diffs rebuilds the front end); empty by default.
  */
 export const UPSTREAM_DIFFS = [
   { id: "pulse-relocation", file: "life2/patches/pulse-relocation.diff" },

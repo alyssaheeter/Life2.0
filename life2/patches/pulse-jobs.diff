@@ -1,3 +1,24 @@
+diff --git a/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts b/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
+index 23ce601..ddd359b 100644
+--- a/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
++++ b/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
+@@ -10,6 +10,7 @@ import {
+   BookOpen,
+   Brain,
+   Briefcase,
++  BriefcaseBusiness,
+   Clapperboard,
+   ClipboardCheck,
+   Compass,
+@@ -70,6 +71,8 @@ export const tier1Nav: NavItem[] = [
+   { href: "/life", label: "LIFE", icon: Compass, keywords: ["overview", "today", "snapshot", "dashboard", "rings"] },
+   { href: "/telos", label: "TELOS", icon: Target, keywords: ["goals", "mission", "problems"], module: "telos" },
+   { href: "/work", label: "WORK", icon: FolderKanban, keywords: ["kanban", "sessions", "tasks", "projects", "repos", "sites"], module: "work" },
++  // Life2 patch pulse-jobs (ADR-041): served by modules/jobs, not a Next page, so no module gate.
++  { href: "/jobs", label: "JOBS", icon: BriefcaseBusiness, keywords: ["jobs", "job search", "matches", "applications", "resume", "career", "move", "pass"] },
+   { href: "/content", label: "CONTENT", icon: Clapperboard, keywords: ["videos", "pipeline", "conveyor"], module: "content" },
+   { href: "/corpus", label: "CORPUS", icon: BookMarked, keywords: ["published", "writing", "posts", "tweets", "newsletter", "search my content", "opinions", "archive"], module: "corpus" },
+   { href: "/health", label: "HEALTH", icon: Activity, keywords: ["sleep", "fitness"], module: "health" },
 diff --git a/LIFEOS/PULSE/modules/jobs/csv.ts b/LIFEOS/PULSE/modules/jobs/csv.ts
 new file mode 100644
 index 0000000..d28327a
@@ -121,10 +142,10 @@ index 0000000..720d4af
 +}
 diff --git a/LIFEOS/PULSE/modules/jobs/page.ts b/LIFEOS/PULSE/modules/jobs/page.ts
 new file mode 100644
-index 0000000..646612e
+index 0000000..8368042
 --- /dev/null
 +++ b/LIFEOS/PULSE/modules/jobs/page.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,57 @@
 +export const PAGE_HTML = `<!DOCTYPE html>
 +<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 +<title>Jobs</title>
@@ -142,8 +163,11 @@ index 0000000..646612e
 +  button, a.btn { font:inherit; border-radius:8px; padding:11px 16px; min-height:44px; display:inline-flex; align-items:center; border:1px solid var(--line); background:none; color:inherit; cursor:pointer; text-decoration:none; margin-right:6px; }
 +  button.move { background:var(--accent); color:#fff; border-color:var(--accent); }
 +  button:focus-visible, a.btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
++  .back { display:inline-block; margin-bottom:10px; opacity:.75; color:inherit; text-decoration:none; }
++  .back:hover { opacity:1; text-decoration:underline; }
 +  .pipe { margin-top:18px; opacity:.8; font-size:14px; } .err { color:#c0392b; }
 +</style></head><body>
++<a href="/" class="back">← Pulse</a>
 +<h1>Jobs</h1><div class="sub" id="sub">Loading…</div>
 +<label><input type="checkbox" id="showC"> Show screened out</label>
 +<div id="list"></div><div class="pipe" id="pipe"></div>
