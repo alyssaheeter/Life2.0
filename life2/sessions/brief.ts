@@ -159,6 +159,8 @@ export function nextPrompt(p: Project, ledger: Ledger): string | null {
     "",
     "Before making changes, open this project's sessions in agentsview and review the prompts, tool calls, outputs, and any errors.",
     "Continue from the current files, keep the work traceable, and end with a RECEIPT if project state or a milestone changed.",
+    // ADR-037: only work that names the step ID is credited to it.
+    `Name ${s.id} in every commit message and pull request title, so the work counts toward this step.`,
     "",
     "RECEIPT",
     `project: ${p.slug}`,

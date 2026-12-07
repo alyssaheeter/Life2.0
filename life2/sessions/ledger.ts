@@ -51,6 +51,33 @@ export interface ProjectEvidence {
    * whatever the session matched). Left out when there are none, so older evidence files still read the same.
    */
   receipts?: EvidenceReceipt[];
+  /**
+   * ADR-037: work per milestone step, counted only when the work names the step ID (a session's confirmed IDs, a
+   * commit or pull request's text). Untagged work is never credited. Left out when empty, so older files read the same.
+   */
+  steps?: Record<string, StepCount>;
+}
+
+/** How much named work one step has on one computer. */
+export interface StepCount {
+  count: number;
+  last_activity: string | null;
+}
+
+/** Credit one piece of work to each step it names. */
+export function creditSteps(steps: Map<string, StepCount>, ids: string[], day: string | null): void {
+  for (const id of new Set(ids)) {
+    const s = steps.get(id) ?? { count: 0, last_activity: null };
+    s.count++;
+    if (day && (s.last_activity === null || day > s.last_activity)) s.last_activity = day;
+    steps.set(id, s);
+  }
+}
+
+/** The steps record as stored: sorted by ID, or undefined when nothing was credited. */
+export function stepsRecord(steps: Map<string, StepCount>): Record<string, StepCount> | undefined {
+  if (steps.size === 0) return undefined;
+  return Object.fromEntries([...steps].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /** One receipt a session wrote: where to find it again, never its text. */
@@ -94,6 +121,8 @@ export interface ProjectProgress {
   last_moved: { date: string; agent: string; machine: string | null } | null;
   flags: Flag[];
   evidence_by_machine: Record<string, { sessions: number | null; last_activity: string | null; source: string }>;
+  /** ADR-037: named work per step, across computers and GitHub. A step with no named work is absent. */
+  evidence_by_step: Record<string, StepCount & { by_machine: Record<string, number> }>;
   cost_microdollars: number | null;
   cost_partial: boolean;
   /** Receipts from sessions that PROJECT.md does not record yet, oldest first. Only a reviewed receipt changes a step. */
@@ -187,7 +216,7 @@ export function buildEvidence(machine: string, rows: SourceResult, projects: Pro
       system: null,
     };
   }
-  const by = new Map(projects.map((p) => [p.slug, { e: emptyProject(p.slug), costed: 0, lastId: "", seen: new Set<string>() }]));
+  const by = new Map(projects.map((p) => [p.slug, { e: emptyProject(p.slug), costed: 0, lastId: "", seen: new Set<string>(), steps: new Map<string, StepCount>() }]));
   let unassigned = 0;
   let system = 0;
   const receipts = new Map<string, EvidenceReceipt[]>();
@@ -213,6 +242,7 @@ export function buildEvidence(machine: string, rows: SourceResult, projects: Pro
     e.sessions = (e.sessions ?? 0) + 1;
     for (const id of m.milestones_confirmed) slot.seen.add(id);
     const day = sessionDay(r);
+    creditSteps(slot.steps, m.milestones_confirmed, day);
     if (day && (e.last_activity === null || day > e.last_activity || (day === e.last_activity && r.id > slot.lastId))) {
       e.last_activity = day;
       e.last_tool = labelOf(r.agent);
@@ -234,8 +264,10 @@ export function buildEvidence(machine: string, rows: SourceResult, projects: Pro
       });
     }
   }
-  const per_project = [...by.values()].map(({ e, costed, seen }) => {
+  const per_project = [...by.values()].map(({ e, costed, seen, steps }) => {
     e.cost_partial = costed > 0 && costed < (e.sessions ?? 0);
+    const st = stepsRecord(steps);
+    if (st) e.steps = st;
     e.milestones_seen = [...seen].sort();
     e.recent.sort((a, b) => cmp(b.started_at ?? "", a.started_at ?? "") || cmp(a.id, b.id));
     const own = receipts.get(e.slug);
@@ -277,6 +309,10 @@ export function parseEvidence(text: string): Evidence | null {
       if (!Array.isArray(p.receipts)) return null;
       for (const r of p.receipts)
         if (!isObj(r) || !["session", "milestone", "status", "date", "agent"].every((k) => typeof r[k] === "string")) return null;
+    }
+    if (p.steps !== undefined) {
+      if (!isObj(p.steps)) return null;
+      for (const s of Object.values(p.steps)) if (!isObj(s) || !isNum(s.count) || !isStrOrNull(s.last_activity)) return null;
     }
   }
   return v as unknown as Evidence;
@@ -404,6 +440,19 @@ export function buildLedger(evidence: Evidence[], projects: Project[], today: st
     const merged = flags.filter((f) => f.date === "").map((f) => f.flag);
     for (const f of flags.filter((x) => x.date !== "").sort((a, b) => cmp(b.date, a.date))) merged.push(f.flag);
 
+    const evidence_by_step: ProjectProgress["evidence_by_step"] = {};
+    const sources: Array<[string, ProjectEvidence | undefined]> = [
+      ...per,
+      ...github.map((e): [string, ProjectEvidence | undefined] => [e.machine, e.per_project.find((x) => x.slug === p.slug)]),
+    ];
+    for (const [machine, pe] of sources)
+      for (const [id, s] of Object.entries(pe?.steps ?? {})) {
+        const t = (evidence_by_step[id] ??= { count: 0, last_activity: null, by_machine: {} });
+        t.count += s.count;
+        t.by_machine[machine] = (t.by_machine[machine] ?? 0) + s.count;
+        if (s.last_activity && (t.last_activity === null || s.last_activity > t.last_activity)) t.last_activity = s.last_activity;
+      }
+
     const pending: PendingReceipt[] = [];
     for (const [machine, pe] of per)
       for (const r of pe.receipts ?? []) if (!receiptRecorded(p, r)) pending.push({ machine, ...r });
@@ -416,6 +465,7 @@ export function buildLedger(evidence: Evidence[], projects: Project[], today: st
       last_moved: lastMoved(p, per),
       flags: merged,
       evidence_by_machine,
+      evidence_by_step: Object.fromEntries(Object.entries(evidence_by_step).sort(([a], [b]) => cmp(a, b))),
       cost_microdollars: cost,
       cost_partial: partial,
       receipts_pending: pending,

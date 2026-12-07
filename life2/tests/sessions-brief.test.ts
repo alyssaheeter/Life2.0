@@ -83,6 +83,8 @@ describe("nextPrompt", () => {
           .replace("open this session in", "open this project's sessions in")
           .replace("milestone: <milestone ID or none>", `milestone: ${progress.current_step!.id}`),
       );
+      // ADR-037 adds one line after the reference wording: name the step ID so the work is credited to it.
+      want.splice(want.findIndex((l) => l.startsWith("Continue from")) + 1, 0, `Name ${progress.current_step!.id} in every commit message and pull request title, so the work counts toward this step.`);
       expect(from(ours)).toEqual(want);
       expect(ours).toContain(`Step: ${progress.current_step!.id} ${progress.current_step!.title} (${progress.current_step!.status})`);
       expect(got!.length).toBeLessThanOrEqual(1600);

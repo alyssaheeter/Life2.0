@@ -16,7 +16,7 @@
  * Limits: commits are read from each repository's default branch only; pull requests are the 100 most recently
  * updated. Nothing here writes to disk.
  */
-import type { Evidence, LedgerConfig, ProjectEvidence, RecentSession } from "./ledger.ts";
+import { creditSteps, stepsRecord, type Evidence, type LedgerConfig, type ProjectEvidence, type RecentSession, type StepCount } from "./ledger.ts";
 import type { Project } from "./projects.ts";
 
 export const GITHUB_MACHINE = "github";
@@ -130,7 +130,7 @@ export function buildGithubEvidence(result: GithubResult, projects: Project[], t
   for (const p of projects) for (const m of p.milestones) owners.set(m.id, [...(owners.get(m.id) ?? []), p.slug]);
   const byRepo = new Map<string, string[]>();
   for (const p of projects) for (const r of p.repos) byRepo.set(r.toLowerCase(), [...(byRepo.get(r.toLowerCase()) ?? []), p.slug]);
-  const by = new Map(projects.map((p) => [p.slug, { e: empty(p.slug, 0), seen: new Set<string>() }]));
+  const by = new Map(projects.map((p) => [p.slug, { e: empty(p.slug, 0), seen: new Set<string>(), steps: new Map<string, StepCount>() }]));
   let unassigned = 0;
   for (const it of result.items) {
     const listed = [...new Set(byRepo.get(it.repo.toLowerCase()) ?? [])];
@@ -152,6 +152,7 @@ export function buildGithubEvidence(result: GithubResult, projects: Project[], t
       const e = slot.e;
       e.sessions = (e.sessions ?? 0) + 1;
       for (const id of ids) slot.seen.add(id);
+      creditSteps(slot.steps, ids, day);
       if (day && (e.last_activity === null || day > e.last_activity)) {
         e.last_activity = day;
         e.last_tool = GITHUB_AGENT;
@@ -162,8 +163,10 @@ export function buildGithubEvidence(result: GithubResult, projects: Project[], t
       }
     }
   }
-  const per_project = [...by.values()].map(({ e, seen }) => {
+  const per_project = [...by.values()].map(({ e, seen, steps }) => {
     e.milestones_seen = [...seen].sort();
+    const st = stepsRecord(steps);
+    if (st) e.steps = st;
     e.recent.sort((a, b) => ((b.started_at ?? "") < (a.started_at ?? "") ? -1 : (b.started_at ?? "") > (a.started_at ?? "") ? 1 : a.id < b.id ? -1 : 1));
     return e;
   });
