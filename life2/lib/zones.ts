@@ -394,7 +394,7 @@ const cmdName = (t: string) => flat(t).split("/").pop()!.toLowerCase().replace(/
 
 const hasVar = (t: string) => /\$[A-Za-z_{(]|%[^%\s]+%/.test(t);
 
-function checkToken(tok: string, rules: ZoneRules, cwd: string): Decision | null {
+function checkToken(tok: string, rules: ZoneRules, cwd: string, inlineSource = false): Decision | null {
   if (tok === "") return null;
   const cands = new Set<string>([tok]);
   if (/[=:]/.test(tok)) for (const part of tok.split(/[=:]/)) if (part) cands.add(part);
@@ -402,7 +402,7 @@ function checkToken(tok: string, rules: ZoneRules, cwd: string): Decision | null
   for (const c of cands) {
     const isFlag = c.startsWith("-");
     const n = normalizePath(c, rules, cwd);
-    if (GLOB_CHARS.test(c)) {
+    if (!inlineSource && GLOB_CHARS.test(c)) {
       if (globHitsRecords(n, rules)) return deny("zone3", n);
       if (!isFlag && globNamesSecret(baseOf(n), rules)) return deny("zone4", n);
     }
@@ -492,12 +492,13 @@ function analyzeBash(cmd: string, rules: ZoneRules, cwd: string, depth: number):
   let cur = cwd;
 
   for (const seg of segs) {
-    for (const t of seg) {
-      const r = checkToken(t, rules, cur);
-      if (r) return r;
-    }
     let start = 0;
     while (start < seg.length && (/^\w+=/.test(seg[start]) || WRAPPERS.has(cmdName(seg[start])))) start++;
+    const evalIndex = cmdName(seg[start] ?? "") === "bun" && ["-e", "--eval"].includes(seg[start + 1]) ? start + 1 : -1;
+    for (let i = 0; i < seg.length; i++) {
+      const r = checkToken(seg[i], rules, cur, evalIndex >= 0 && i === evalIndex + 1);
+      if (r) return r;
+    }
     for (let i = 0; i < seg.length; i++) {
       const r = checkTool(cmdName(seg[i]), seg.slice(i + 1), rules, cur, hasXargs);
       if (r) return r;
