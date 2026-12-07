@@ -81,6 +81,7 @@ describe("buildPlan", () => {
       "patch:statvs-leading-dash-slug",
       "diff:pulse-relocation",
       "diff:pulse-projects-ladder",
+      "diff:pulse-jobs",
       "pulse-ui-build",
       "launcher",
       "doctor",

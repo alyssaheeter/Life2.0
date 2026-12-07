@@ -1,0 +1,266 @@
+diff --git a/LIFEOS/PULSE/modules/jobs/csv.ts b/LIFEOS/PULSE/modules/jobs/csv.ts
+new file mode 100644
+index 0000000..d28327a
+--- /dev/null
++++ b/LIFEOS/PULSE/modules/jobs/csv.ts
+@@ -0,0 +1,61 @@
++// Tracker CSV read/write that round-trips byte-for-byte: each field remembers whether it was quoted.
++export type Field = { value: string; quoted: boolean };
++export type Table = { header: Field[]; rows: Field[][]; trailingNewline: boolean };
++
++export function parse(text: string): Table {
++  const records: Field[][] = [];
++  let rec: Field[] = [];
++  let i = 0;
++  const n = text.length;
++  const trailingNewline = text.endsWith("\n");
++  while (i < n) {
++    let value = "";
++    let quoted = false;
++    if (text[i] === '"') {
++      quoted = true;
++      i++;
++      while (i < n) {
++        if (text[i] === '"') {
++          if (text[i + 1] === '"') { value += '"'; i += 2; continue; }
++          i++;
++          break;
++        }
++        value += text[i++];
++      }
++    } else {
++      while (i < n && text[i] !== "," && text[i] !== "\n" && text[i] !== "\r") value += text[i++];
++    }
++    rec.push({ value, quoted });
++    if (text[i] === ",") { i++; continue; }
++    if (text[i] === "\r") i++;
++    if (text[i] === "\n") i++;
++    records.push(rec);
++    rec = [];
++  }
++  if (rec.length) records.push(rec);
++  const [header = [], ...rows] = records;
++  return { header, rows, trailingNewline };
++}
++
++const needsQuote = (v: string) => /[",\n\r]/.test(v);
++
++export function serialize(t: Table): string {
++  const line = (r: Field[]) =>
++    r.map((f) => (f.quoted || needsQuote(f.value) ? `"${f.value.replace(/"/g, '""')}"` : f.value)).join(",");
++  return [t.header, ...t.rows].map(line).join("\n") + (t.trailingNewline ? "\n" : "");
++}
++
++export function toObjects(t: Table): Record<string, string>[] {
++  const keys = t.header.map((f) => f.value);
++  return t.rows.map((r) => Object.fromEntries(keys.map((k, j) => [k, r[j]?.value ?? ""])));
++}
++
++export function setCell(t: Table, rowIndex: number, column: string, value: string): boolean {
++  const j = t.header.findIndex((f) => f.value === column);
++  if (j < 0) throw new Error(`no column ${column}`);
++  const row = t.rows[rowIndex];
++  while (row.length <= j) row.push({ value: "", quoted: false });
++  if (row[j].value === value) return false;
++  row[j] = { value, quoted: row[j].quoted };
++  return true;
++}
+diff --git a/LIFEOS/PULSE/modules/jobs/jobs.ts b/LIFEOS/PULSE/modules/jobs/jobs.ts
+new file mode 100644
+index 0000000..720d4af
+--- /dev/null
++++ b/LIFEOS/PULSE/modules/jobs/jobs.ts
+@@ -0,0 +1,48 @@
++/**
++ * Jobs module (Life2 patch pulse-jobs, ADR-041). Same shape as modules/example-module.ts.
++ *   GET  /jobs                         → the page
++ *   GET  /api/jobs/list                → tracker rows, best tier first
++ *   POST /api/jobs/decision/<app_id>   → {"decision":"move"|"pass"}
++ * Generic and empty by default: the tracker path is read from USER/PULSE/jobs.json
++ * ({"tracker": "<absolute path to a CSV>"}) in the private USER tree, or JOBS_TRACKER.
++ * With neither, the page shows no jobs. Holds no personal data and no secret.
++ */
++import { existsSync, readFileSync } from "node:fs";
++import { join } from "node:path";
++import { decide, listJobs } from "./tracker";
++import { PAGE_HTML } from "./page";
++
++const CONFIG = join(import.meta.dir, "..", "..", "..", "USER", "PULSE", "jobs.json");
++const state = { running: false, startedAt: null as Date | null };
++
++export function trackerPath(): string | null {
++  if (process.env.JOBS_TRACKER) return process.env.JOBS_TRACKER;
++  if (!existsSync(CONFIG)) return null;
++  try {
++    const t = JSON.parse(readFileSync(CONFIG, "utf8"))?.tracker;
++    return typeof t === "string" && t ? t : null;
++  } catch {
++    return null;
++  }
++}
++
++export async function start() { state.running = true; state.startedAt = new Date(); }
++export async function stop() { state.running = false; }
++export function health() {
++  return { status: state.running ? "healthy" : "stopped", details: { configured: trackerPath() !== null } };
++}
++
++export async function handleRequest(path: string, body: Record<string, unknown>): Promise<Response> {
++  if (path === "/status") return Response.json(health());
++  if (path === "" || path === "/" || path === "/page")
++    return new Response(PAGE_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
++  const tracker = trackerPath();
++  if (path === "/list") return Response.json({ jobs: tracker ? await listJobs(tracker) : [] });
++  const m = path.match(/^\/decision\/([A-Za-z0-9-]+)$/);
++  if (m) {
++    if (!tracker) return Response.json({ error: "no tracker configured" }, { status: 404 });
++    const r = await decide(tracker, m[1], body?.decision);
++    return r.ok ? Response.json(r) : Response.json({ error: r.error }, { status: r.code });
++  }
++  return Response.json({ error: "Not found" }, { status: 404 });
++}
+diff --git a/LIFEOS/PULSE/modules/jobs/page.ts b/LIFEOS/PULSE/modules/jobs/page.ts
+new file mode 100644
+index 0000000..646612e
+--- /dev/null
++++ b/LIFEOS/PULSE/modules/jobs/page.ts
+@@ -0,0 +1,54 @@
++export const PAGE_HTML = `<!DOCTYPE html>
++<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
++<title>Jobs</title>
++<style>
++  :root { color-scheme: light dark; --accent:#8B5CF6; --line:color-mix(in srgb, currentColor 15%, transparent); }
++  body { font: 15px/1.45 system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px; }
++  h1 { font-size: 22px; margin: 0 0 4px; } .sub { opacity:.7; margin-bottom: 16px; }
++  .card { border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:10px 0; }
++  .card.done { opacity:.55; }
++  .top { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
++  .tier { font-weight:700; color:#fff; background:var(--accent); border-radius:6px; padding:0 7px; }
++  .tier.C { background:#888; } .tier.B { background:#6d6aa8; }
++  .role { font-weight:600; } .meta { opacity:.75; font-size:14px; } .why { margin:6px 0 10px; }
++  .status { font-size:13px; opacity:.8; }
++  button, a.btn { font:inherit; border-radius:8px; padding:11px 16px; min-height:44px; display:inline-flex; align-items:center; border:1px solid var(--line); background:none; color:inherit; cursor:pointer; text-decoration:none; margin-right:6px; }
++  button.move { background:var(--accent); color:#fff; border-color:var(--accent); }
++  button:focus-visible, a.btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
++  .pipe { margin-top:18px; opacity:.8; font-size:14px; } .err { color:#c0392b; }
++</style></head><body>
++<h1>Jobs</h1><div class="sub" id="sub">Loading…</div>
++<label><input type="checkbox" id="showC"> Show screened out</label>
++<div id="list"></div><div class="pipe" id="pipe"></div>
++<script>
++const api = (p, opt) => fetch("/api/jobs" + p, opt).then(r => r.json());
++const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
++async function load() {
++  const { jobs } = await api("/list");
++  const open = jobs.filter(j => j.status.startsWith("matched"));
++  const showC = document.getElementById("showC").checked;
++  document.getElementById("sub").textContent = open.length + " to decide · " + jobs.filter(j => j.screened_out).length + " screened out";
++  document.getElementById("list").innerHTML = jobs.filter(j => showC || !j.screened_out).map(j => {
++    const decided = !j.status.startsWith("matched");
++    return '<div class="card' + (decided ? " done" : "") + '"><div class="top"><span class="tier ' + esc(j.tier) + '">' + esc(j.tier) + '</span>'
++      + '<span class="role">' + esc(j.role) + '</span></div>'
++      + '<div class="meta">' + esc(j.company) + ' · ' + esc(j.location) + ' · ' + esc(j.pay) + '</div>'
++      + '<div class="why">' + esc(j.fit_notes) + '</div>'
++      + (decided || j.screened_out ? '<div class="status">' + esc(j.status) + '</div>'
++         : '<button class="move" data-id="' + esc(j.app_id) + '" data-d="move">Move</button>'
++         + '<button data-id="' + esc(j.app_id) + '" data-d="pass">Pass</button>')
++      + ' <a class="btn" href="' + esc(j.jd_link) + '" target="_blank" rel="noopener">Open posting</a></div>';
++  }).join("");
++  const count = s => jobs.filter(j => j.status === s).length;
++  document.getElementById("pipe").textContent = "Pipeline: resume queued " + count("resume queued") + " · passed " + count("passed") + " · applied " + count("applied");
++}
++document.addEventListener("click", async e => {
++  const b = e.target.closest("button[data-id]"); if (!b) return;
++  b.disabled = true;
++  const r = await api("/decision/" + b.dataset.id, { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify({ decision: b.dataset.d }) });
++  if (r.error) { b.insertAdjacentHTML("afterend", '<span class="err"> ' + esc(r.error) + '</span>'); b.disabled = false; return; }
++  load();
++});
++document.getElementById("showC").addEventListener("change", load);
++load();
++</script></body></html>`;
+diff --git a/LIFEOS/PULSE/modules/jobs/tracker.ts b/LIFEOS/PULSE/modules/jobs/tracker.ts
+new file mode 100644
+index 0000000..3d1ec80
+--- /dev/null
++++ b/LIFEOS/PULSE/modules/jobs/tracker.ts
+@@ -0,0 +1,37 @@
++// Tracker operations: list jobs and record a move/pass decision. Idempotent; one source of truth.
++import { appendFileSync } from "node:fs";
++import { dirname, join } from "node:path";
++import { parse, serialize, setCell, toObjects } from "./csv";
++
++export type Decision = "move" | "pass";
++export const STATUS: Record<Decision, string> = { move: "resume queued", pass: "passed" };
++
++export async function listJobs(path: string) {
++  if (!(await Bun.file(path).exists())) return [];
++  const rows = toObjects(parse(await Bun.file(path).text()));
++  const rank = (r: Record<string, string>) => ({ A: 0, B: 1 }[r.tier] ?? 2);
++  return rows
++    .map((r) => ({ ...r, screened_out: r.status.startsWith("screened out") }))
++    .sort((a, b) => rank(a) - rank(b));
++}
++
++export type DecisionResult =
++  | { ok: true; changed: boolean; app_id: string; status: string }
++  | { ok: false; code: 400 | 404; error: string };
++
++export async function decide(path: string, appId: string, decision: unknown, today = new Date()): Promise<DecisionResult> {
++  if (decision !== "move" && decision !== "pass") return { ok: false, code: 400, error: "decision must be move or pass" };
++  if (!(await Bun.file(path).exists())) return { ok: false, code: 404, error: "tracker not found" };
++  const table = parse(await Bun.file(path).text());
++  const idCol = table.header.findIndex((f) => f.value === "app_id");
++  const i = table.rows.findIndex((r) => r[idCol]?.value === appId);
++  if (i < 0) return { ok: false, code: 404, error: `no job ${appId}` };
++  const status = STATUS[decision];
++  const date = today.toISOString().slice(0, 10);
++  const changed = setCell(table, i, "status", status);
++  if (!changed) return { ok: true, changed: false, app_id: appId, status };
++  setCell(table, i, "next_action_date", decision === "move" ? date : "");
++  await Bun.write(path, serialize(table));
++  appendFileSync(join(dirname(path), "decisions.log"), `${today.toISOString()}\t${appId}\t${decision}\n`);
++  return { ok: true, changed: true, app_id: appId, status };
++}
+diff --git a/LIFEOS/PULSE/pulse.ts b/LIFEOS/PULSE/pulse.ts
+index 100e40f..a3a34c7 100644
+--- a/LIFEOS/PULSE/pulse.ts
++++ b/LIFEOS/PULSE/pulse.ts
+@@ -89,6 +89,7 @@ let siriModule: any = null
+ let gptliveModule: any = null
+ let talkModule: any = null
+ let personalPagesModule: any = null
++let jobsModule: any = null // Life2 patch: pulse-jobs (ADR-041)
+ let assistantModule: any = null
+ let performanceModule: any = null
+ let syslogModule: any = null
+@@ -182,6 +183,14 @@ async function loadModules(config: PulseConfig) {
+   } catch (err) {
+     log("warn", "personal-pages module not available", { error: String(err) })
+   }
++  // Life2 patch: pulse-jobs (ADR-041). Job matches with move/pass over a tracker CSV named in
++  // USER/PULSE/jobs.json; generic and empty by default, like personal pages.
++  try {
++    jobsModule = await import("./modules/jobs/jobs")
++    await jobsModule.start()
++  } catch (err) {
++    log("warn", "jobs module not available", { error: String(err) })
++  }
+   // Assistant (DA subsystem) is a private module stripped from the public
+   // release payload. Existence-check before importing so a fresh public install
+   // boots cleanly and simply omits the /assistant routes. #1419.
+@@ -1078,6 +1087,14 @@ async function main() {
+         if (resp) return resp
+       }
+ 
++      // Life2 patch: pulse-jobs (ADR-041). /jobs page, /api/jobs/* list and decision.
++      if (jobsModule && (pathname === "/jobs" || pathname.startsWith("/api/jobs"))) {
++        const sub = pathname === "/jobs" ? "/page" : pathname.slice("/api/jobs".length)
++        const body = req.method === "POST" ? await req.json().catch(() => ({})) : {}
++        if (req.method === "POST" && !sub.startsWith("/decision/")) return Response.json({ error: "Not found" }, { status: 404 })
++        return jobsModule.handleRequest(sub, body)
++      }
++
+       if (gptliveModule && pathname.startsWith("/api/voicellm/live")) {
+         const resp = await gptliveModule.handleGptLiveRequest(req, pathname, (r: Request, data: Record<string, unknown>) => server.upgrade(r, { data }), server.requestIP(req)?.address)
+         if (resp === undefined) return undefined as unknown as Response // upgraded to WebSocket

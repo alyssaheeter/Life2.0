@@ -134,10 +134,15 @@ export const UPSTREAM_PATCHES = [
  * The fix reads each project's PROJECT.md § Milestones table in the projects module and draws the ladder on the card.
  * It touches no line the relocation diff touches, so the two apply in either order. Upstream ships Pulse's front end
  * prebuilt, so `pulse-ui-build` rebuilds it after the diffs.
+ *
+ * pulse-jobs (ADR-041): a generic /jobs page with move/pass over a tracker CSV named in USER/PULSE/jobs.json (or
+ * JOBS_TRACKER). New files under modules/jobs/ plus a loader and a route in pulse.ts; empty by default and no front-end
+ * rebuild, since the page is served by the module.
  */
 export const UPSTREAM_DIFFS = [
   { id: "pulse-relocation", file: "life2/patches/pulse-relocation.diff" },
   { id: "pulse-projects-ladder", file: "life2/patches/pulse-projects-ladder.diff" },
+  { id: "pulse-jobs", file: "life2/patches/pulse-jobs.diff" },
 ] as const;
 
 /** Pulse's front end, relative to the config root; upstream ships it as a prebuilt static export in `out/`. */
