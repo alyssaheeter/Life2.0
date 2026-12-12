@@ -2,8 +2,8 @@
   "schema": 1,
   "upstream": {
     "repo": "https://github.com/OWNER/REPO",
-    "base_commit": "94bd8f2",
-    "version": "8.761.0"
+    "base_commit": "8eccb301",
+    "version": "10.0.215.1"
   },
   "principal": { "name": "Principal", "timezone": "UTC", "currency": "USD" },
   "da": { "name": "Assistant", "voice": false },

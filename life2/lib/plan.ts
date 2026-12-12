@@ -107,18 +107,16 @@ export const SERVICE_COMPONENTS = ["pulse", "worksweep", "derivedsync"] as const
  * Post-install fixes to upstream code, applied to the installed copy only. Each one is removed once upstream ships its
  * own fix (a test reads the payload and fails when `find` is no longer there).
  *
- * statvs-leading-dash-slug: STATVS refuses a turn row whose transcript path has a 32+ character segment that is not
- * slug-shaped. A side-by-side install's Claude project folder (for example "-Users-name--claude-life2") starts with a
- * dash, so every turn row was refused silently. The fix lets a slug segment start with separator characters.
+ * None at present. statvs-leading-dash-slug was dropped with upstream 10.0, which no longer ships STATVS.
  */
-export const UPSTREAM_PATCHES = [
-  {
-    id: "statvs-leading-dash-slug",
-    relPath: "LIFEOS/STATVS/lib/refuse.ts",
-    find: "const SLUG_SEGMENT = /^[A-Za-z0-9%]{1,24}(?:[-_.~+]+[A-Za-z0-9%]{1,24})*[-_.~+]*$/;",
-    replace: "const SLUG_SEGMENT = /^[-_.~+]*[A-Za-z0-9%]{1,24}(?:[-_.~+]+[A-Za-z0-9%]{1,24})*[-_.~+]*$/;",
-  },
-] as const;
+export const UPSTREAM_PATCHES: readonly { id: string; relPath: string; find: string; replace: string }[] = [];
+
+/**
+ * The upstream system prompt the Life2 addendum is merged into, relative to the config root. Upstream renamed
+ * LIFEOS_SYSTEM_PROMPT.md to CONSTITUTION.md (2026-11-05) and its overlay never deletes the old file, so reading the
+ * old name after an upgrade would merge stale doctrine.
+ */
+export const UPSTREAM_PROMPT_REL = "LIFEOS/CONSTITUTION.md";
 
 /**
  * Post-install fixes too large for one find/replace pair: unified diffs under life2/patches, applied to the installed
@@ -156,18 +154,6 @@ export const PULSE_UI_REL = "LIFEOS/PULSE/Observability";
  * acceptance of that job.
  */
 export const SCHEDULED_COMPONENTS = ["statusline"] as const;
-
-/** The LifeOS skill's USER Config.md, relative to LIFEOS/USER. */
-export const SKILL_CONFIG_REL = "CUSTOMIZATIONS/SKILLS/LifeOS/Config.md";
-
-/**
- * Points the `pulse_templates_dir` row of the skill Config.md at `dir`, changing nothing else. The shipped template
- * names `~/.claude/skills/LifeOS/install/USER`, and upstream's re-install runs ScaffoldUser without --skill-root, so
- * a side-by-side install would otherwise fail there (or copy templates from the primary install).
- */
-export function rewriteTemplatesDir(text: string, dir: string): string {
-  return text.replace(/^(\|\s*`pulse_templates_dir`\s*\|\s*)`[^`\n]*`/m, (_m, head: string) => `${head}\`${dir}\``);
-}
 
 /** Beside the installed hooks: which computer this install is, for SessionReceipt (relative to the config root). */
 export const MACHINE_FILE_REL = "hooks/life2/machine.json";
@@ -335,9 +321,6 @@ export function generatedSteps(
   const pulsePlan = planPulse(p, env, configRoot, read, prior);
   const pulseFile = pulsePlan.file;
   const files = [...renderGenerated(p, m, { home: env.home, upstreamPrompt }), pulseFile];
-  // The skill Config.md is upstream's file: it is only ever rewritten, never created.
-  const skillConfig = read(`${userRoot}/${SKILL_CONFIG_REL}`);
-  if (skillConfig !== null) files.push({ relPath: SKILL_CONFIG_REL, content: rewriteTemplatesDir(skillConfig, `${configRoot}/skills/LifeOS/install/USER`) });
   const steps: Step[] = [];
   const skipped: string[] = [];
   const recorded: Record<string, string> = {};
@@ -601,7 +584,7 @@ export function buildPlanDetailed(
     });
   }
 
-  const upstreamPrompt = read(`${configRoot}/LIFEOS/LIFEOS_SYSTEM_PROMPT.md`);
+  const upstreamPrompt = read(`${configRoot}/${UPSTREAM_PROMPT_REL}`);
   let skipped: string[] = [];
   let pulseStep: Step | null = null;
   if (upstreamPrompt !== null) {
@@ -622,7 +605,7 @@ export function buildPlanDetailed(
       target: "generated",
       relPath: PULSE_MODULES_REL,
     };
-    for (const f of [...renderGenerated(p, m, { home: env.home, upstreamPrompt: "" }), { relPath: SKILL_CONFIG_REL }]) {
+    for (const f of renderGenerated(p, m, { home: env.home, upstreamPrompt: "" })) {
       steps.push({
         id: `generated:${f.relPath}`,
         describe: `${f.relPath} under LIFEOS/USER, ${why}`,
@@ -704,14 +687,6 @@ export function buildPlanDetailed(
       to: `${configRoot}/skills/${name}`,
     });
   }
-
-  steps.push({
-    id: "activate-imports",
-    describe: "activate the imported material",
-    kind: "run",
-    argv: ["bun", tool("ActivateImports.ts"), "--apply"],
-    env: runEnv,
-  });
 
   for (const u of UPSTREAM_PATCHES) {
     steps.push({ id: `patch:${u.id}`, describe: `apply the ${u.id} fix to the installed ${u.relPath}`, kind: "patch", relPath: u.relPath, find: u.find, replace: u.replace });

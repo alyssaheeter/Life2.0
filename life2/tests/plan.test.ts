@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { HOOK_FILES, ZONEGUARD_MATCHER, SERVICE_COMPONENTS, SCHEDULED_COMPONENTS, UPSTREAM_PATCHES, UPSTREAM_DIFFS, SKILL_CONFIG_REL, rewriteTemplatesDir, PULSE_NOTE, PULSE_TOML_REL, parseTomlModuleKeys, MODULES_SRC_REL as MODULES_REL, PIN_REL, parseModuleKeys, renderPulseModules, isUnder, buildPlan, buildPlanDetailed, mergeSessionEnd, mergeDataHome, mergeWeatherOff, mergeZoneGuard, type Env } from "../lib/plan.ts";
+import { HOOK_FILES, ZONEGUARD_MATCHER, SERVICE_COMPONENTS, SCHEDULED_COMPONENTS, UPSTREAM_PATCHES, UPSTREAM_DIFFS, UPSTREAM_PROMPT_REL, PULSE_NOTE, PULSE_TOML_REL, parseTomlModuleKeys, MODULES_SRC_REL as MODULES_REL, PIN_REL, parseModuleKeys, renderPulseModules, isUnder, buildPlan, buildPlanDetailed, mergeSessionEnd, mergeDataHome, mergeWeatherOff, mergeZoneGuard, type Env } from "../lib/plan.ts";
 import { ProfileError, type Machine, type Profile } from "../lib/profile.ts";
 import { planWrite, renderGenerated, sha256 } from "../lib/render.ts";
 
@@ -45,7 +45,7 @@ const files = (map: Record<string, string>) => (p: string) =>
   map[p] ?? (p === `${ENV.repoRoot}/${MODULES_REL}` ? MODULES_SRC : p === `${ENV.repoRoot}/${PULSE_TOML_REL}` ? PULSE_TOML : null);
 const installed = (extra: Record<string, string> = {}) =>
   files({
-    [`${CFG}/LIFEOS/LIFEOS_SYSTEM_PROMPT.md`]: UPSTREAM,
+    [`${CFG}/LIFEOS/CONSTITUTION.md`]: UPSTREAM,
     [`${CFG}/skills/Alpha/SKILL.md`]: "x",
     [`${CFG}/skills/Beta/SKILL.md`]: "x",
     ...extra,
@@ -77,8 +77,6 @@ describe("buildPlan", () => {
       "retire:Alpha",
       "retire:Beta",
       "retire:Gamma",
-      "activate-imports",
-      "patch:statvs-leading-dash-slug",
       "diff:pulse-relocation",
       "diff:pulse-projects-ladder",
       "diff:pulse-jobs",
@@ -88,15 +86,15 @@ describe("buildPlan", () => {
     ]);
   });
 
-  test("private skills are copied from the USER tree after the retirements and before activate-imports", () => {
+  test("private skills are copied from the USER tree after the retirements and before the upstream diffs", () => {
     const q = profile({}, { Alpha: "r1" });
     q.skills.private = ["_ONE", "_TWO"];
     const ids = buildPlan(q, q.machines.mac, ENV, installed()).map((s) => s.id);
-    expect(ids.slice(ids.indexOf("retire:Alpha"), ids.indexOf("activate-imports") + 1)).toEqual([
+    expect(ids.slice(ids.indexOf("retire:Alpha"), ids.indexOf("diff:pulse-relocation") + 1)).toEqual([
       "retire:Alpha",
       "private-skill:_ONE",
       "private-skill:_TWO",
-      "activate-imports",
+      "diff:pulse-relocation",
     ]);
     const s = buildPlan(q, q.machines.mac, ENV, installed()).find((x) => x.id === "private-skill:_ONE")!;
     if (s.kind !== "copy") throw new Error("copy expected");
@@ -222,7 +220,7 @@ describe("buildPlan", () => {
     const s = steps.find((x) => x.id === "pulse-modules")!;
     if (s.kind !== "write") throw new Error("write expected");
     expect(s.relPath).toBe("LIFEOS/USER/CONFIG/PULSE.user.toml");
-    const keys = [...parseModuleKeys(MODULES_SRC), "workflows"];
+    const keys = [...new Set([...parseModuleKeys(MODULES_SRC), ...parseTomlModuleKeys(PULSE_TOML)])];
     expect(keys).toContain("ideal-state");
     expect(keys).toContain("corpus");
     expect(keys.length).toBeGreaterThan(40);
@@ -467,21 +465,9 @@ describe("upstream patches", () => {
     }
   });
 
-  test("the STATVS fix accepts a leading-dash project folder and still refuses a token", async () => {
-    const u = UPSTREAM_PATCHES.find((x) => x.id === "statvs-leading-dash-slug")!;
-    const src = readFileSync(join(import.meta.dir, "..", "..", "LifeOS/install", u.relPath), "utf8");
-    const dir = mkdtempSync(join(tmpdir(), "life2-refuse-"));
-    const before = join(dir, "before.ts");
-    const after = join(dir, "after.ts");
-    writeFileSync(before, src);
-    writeFileSync(after, src.replace(u.find, u.replace));
-    const path = "/home/tester/.claude-life2/projects/-home-tester--claude-life2-workspace/1.jsonl";
-    const token = "x/" + "Ab9".repeat(20);
-    const b = await import(before);
-    const a = await import(after);
-    expect(b.credentialRefusal(path, { slugs: true })).not.toBeNull();
-    expect(a.credentialRefusal(path, { slugs: true })).toBeNull();
-    expect(a.credentialRefusal(token, { slugs: true })).not.toBeNull();
+  test("the upstream prompt is the constitution, not the pre-rename system prompt the overlay leaves behind", () => {
+    expect(UPSTREAM_PROMPT_REL).toBe("LIFEOS/CONSTITUTION.md");
+    expect(existsSync(join(import.meta.dir, "..", "..", "LifeOS/install", UPSTREAM_PROMPT_REL))).toBe(true);
   });
 });
 
@@ -499,7 +485,7 @@ describe("generated files", () => {
   const m: Machine = p.machines.mac;
   const rendered = [
     ...renderGenerated(p, m, { home: HOME, upstreamPrompt: UPSTREAM }),
-    { relPath: "CONFIG/PULSE.user.toml", content: renderPulseModules([...parseModuleKeys(MODULES_SRC), "workflows"], p.pulse_modules_on) },
+    { relPath: "CONFIG/PULSE.user.toml", content: renderPulseModules([...new Set([...parseModuleKeys(MODULES_SRC), ...parseTomlModuleKeys(PULSE_TOML)])], p.pulse_modules_on) },
   ];
   const USER = `${CFG}/LIFEOS/USER`;
 
@@ -548,44 +534,6 @@ describe("generated files", () => {
     expect(JSON.parse(step.content).files["PROJECTS.md"]).toBe("1".repeat(64));
   });
 
-  const CONFIG_MD = readFileSync(join(import.meta.dir, "..", "..", "LifeOS/install/USER", SKILL_CONFIG_REL), "utf8");
-  const TEMPLATES = `${CFG}/skills/LifeOS/install/USER`;
-
-  test("rewriteTemplatesDir changes only the pulse_templates_dir value", () => {
-    const out = rewriteTemplatesDir(CONFIG_MD, TEMPLATES);
-    expect(CONFIG_MD).toContain("| `pulse_templates_dir` | `~/.claude/skills/LifeOS/install/USER` |");
-    expect(out).toContain(`| \`pulse_templates_dir\` | \`${TEMPLATES}\` |`);
-    const a = CONFIG_MD.split("\n");
-    const b = out.split("\n");
-    expect(b).toHaveLength(a.length);
-    expect(a.filter((l, i) => l !== b[i])).toHaveLength(1);
-    expect(out).toContain("~/Downloads/lifeos-release/LifeOS/install/USER");
-    expect(rewriteTemplatesDir("no table\n", TEMPLATES)).toBe("no table\n");
-  });
-
-  test("the skill Config.md (still a template) gets this install's template tree and is recorded", () => {
-    const r = buildPlanDetailed(p, m, ENV, installed({ [`${USER}/${SKILL_CONFIG_REL}`]: CONFIG_MD }));
-    const step = r.steps.find((s) => s.id === `generated:${SKILL_CONFIG_REL}`)!;
-    if (step.kind !== "write") throw new Error("write expected");
-    expect(step.relPath).toBe(`LIFEOS/USER/${SKILL_CONFIG_REL}`);
-    expect(step.content).toBe(rewriteTemplatesDir(CONFIG_MD, TEMPLATES));
-    expect(step.content).not.toContain("| `~/.claude/skills/LifeOS/install/USER` |");
-    const manifest = r.steps.find((s) => s.id === "rendered-manifest")!;
-    if (manifest.kind !== "write") throw new Error("write expected");
-    expect(JSON.parse(manifest.content).files[SKILL_CONFIG_REL]).toBe(sha256(step.content));
-  });
-
-  test("a Config.md already rewritten plans nothing; a hand-owned one is skip-edited; an absent one is not created", () => {
-    const done = buildPlanDetailed(p, m, ENV, installed({ [`${USER}/${SKILL_CONFIG_REL}`]: rewriteTemplatesDir(CONFIG_MD, TEMPLATES) }));
-    expect(done.steps.map((s) => s.id)).not.toContain(`generated:${SKILL_CONFIG_REL}`);
-    const owned = CONFIG_MD.replace("provenance: template", "provenance: user");
-    const edited = buildPlanDetailed(p, m, ENV, installed({ [`${USER}/${SKILL_CONFIG_REL}`]: owned }));
-    expect(edited.skipped_edited).toContain(SKILL_CONFIG_REL);
-    expect(edited.steps.map((s) => s.id)).not.toContain(`generated:${SKILL_CONFIG_REL}`);
-    const absent = buildPlanDetailed(p, m, ENV, installed());
-    expect(absent.steps.map((s) => s.id)).not.toContain(`generated:${SKILL_CONFIG_REL}`);
-  });
-
   test("an absent upstream prompt defers the generated steps in the same order", () => {
     const steps = buildPlan(p, m, ENV, files({}));
     const ids = steps.map((s) => s.id);
@@ -595,7 +543,6 @@ describe("generated files", () => {
       "generated:CUSTOMIZATIONS/LIFE2/SYSTEM_PROMPT.merged.md",
       "generated:PRINCIPAL/PRINCIPAL_IDENTITY.md",
       "generated:CONFIG/OPERATIONAL_PREFERENCES.md",
-      `generated:${SKILL_CONFIG_REL}`,
       "rendered-manifest",
     ]);
     expect(steps.find((s) => s.id === "generated:CUSTOMIZATIONS/LIFE2/zones.json")).toMatchObject({ kind: "render" });

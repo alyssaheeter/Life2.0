@@ -159,6 +159,11 @@ While Life2 runs side by side, it starts **no background services**:
    `bun life2/tools/CheckPristine.ts --base <base_commit>`.
 1. Run the dry run, then `--apply` again. Your hand edits, the ZoneGuard hook
    and the retired skills survive the upstream update chain.
+1. From 10.0 the upstream bootstrap asks whether you accept that LifeOS comes
+   with no warranty and that securing your system is your responsibility. It
+   refuses to run without a terminal or that answer, so run `--apply` with
+   `LIFEOS_ACCEPT_RESPONSIBILITY=yes` set only if you accept it. ApplyProfile
+   passes that one variable through and drops every other inherited `LIFEOS_*`.
 
 ## Remove
 
