@@ -22,7 +22,7 @@ proves it.
     identity and preference files are generated pointers to the vault's files,
     and projects live in `<vault>/40_PROJECTS/<slug>/PROJECT.md`.
   - `native`: Life2's own slots are the authority. `PRINCIPAL/PRINCIPAL_IDENTITY.md`
-    and `CONFIG/OPERATIONAL_PREFERENCES.md` are ordinary files you keep, and
+    and `CONFIG/PREFERENCES.md` are ordinary files you keep, and
     projects live in `USER/PROJECTS/<slug>/PROJECT.md`. No pointer files are
     rendered, and existing ones are left as they are.
 

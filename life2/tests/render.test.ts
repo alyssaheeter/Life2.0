@@ -22,7 +22,7 @@ describe("renderGenerated", () => {
       "CUSTOMIZATIONS/LIFE2/ADDENDUM.md",
       "CUSTOMIZATIONS/LIFE2/SYSTEM_PROMPT.merged.md",
       "PRINCIPAL/PRINCIPAL_IDENTITY.md",
-      "CONFIG/OPERATIONAL_PREFERENCES.md",
+      "CONFIG/PREFERENCES.md",
     ]);
   });
 
@@ -71,7 +71,7 @@ describe("renderGenerated", () => {
     expect(add).toBe(renderNativeAddendum());
     expect(native[2].content).toBe(UPSTREAM + "\n---\n\n" + add);
     expect(add).toContain(
-      "Authority order, highest first: the rules below, PRINCIPAL/PRINCIPAL_IDENTITY.md, CONFIG/OPERATIONAL_PREFERENCES.md, the project's PROJECTS/<slug>/PROJECT.md, its PROJECTS/<slug>/HANDOFF.md, then this system prompt.",
+      "Authority order, highest first: the rules below, PRINCIPAL/PRINCIPAL_IDENTITY.md, CONFIG/PREFERENCES.md, the project's PROJECTS/<slug>/PROJECT.md, its PROJECTS/<slug>/HANDOFF.md, then this system prompt.",
     );
     expect(add).toContain("moves to ARCHIVE/<date>/ with a row in its _MOVE_MANIFEST.csv.");
     for (const gone of ["MYVAULT", "SOUL.md", "AGENTS.md", "15_CONTEXT", "40_PROJECTS", "PICK_UP_HERE", "resolve_context", "90_ARCHIVE"])

@@ -65,7 +65,7 @@ describe("buildPlan", () => {
       "generated:CUSTOMIZATIONS/LIFE2/ADDENDUM.md",
       "generated:CUSTOMIZATIONS/LIFE2/SYSTEM_PROMPT.merged.md",
       "generated:PRINCIPAL/PRINCIPAL_IDENTITY.md",
-      "generated:CONFIG/OPERATIONAL_PREFERENCES.md",
+      "generated:CONFIG/PREFERENCES.md",
       "rendered-manifest",
       "hook-files",
       "machine-id",
@@ -77,6 +77,7 @@ describe("buildPlan", () => {
       "retire:Alpha",
       "retire:Beta",
       "retire:Gamma",
+      ...UPSTREAM_PATCHES.map((u) => `patch:${u.id}`),
       "diff:pulse-relocation",
       "diff:pulse-projects-ladder",
       "diff:pulse-jobs",
@@ -90,11 +91,12 @@ describe("buildPlan", () => {
     const q = profile({}, { Alpha: "r1" });
     q.skills.private = ["_ONE", "_TWO"];
     const ids = buildPlan(q, q.machines.mac, ENV, installed()).map((s) => s.id);
-    expect(ids.slice(ids.indexOf("retire:Alpha"), ids.indexOf("diff:pulse-relocation") + 1)).toEqual([
+    const next = ids.find((i) => i.startsWith("patch:") || i.startsWith("diff:"))!;
+    expect(ids.slice(ids.indexOf("retire:Alpha"), ids.indexOf(next) + 1)).toEqual([
       "retire:Alpha",
       "private-skill:_ONE",
       "private-skill:_TWO",
-      "diff:pulse-relocation",
+      next,
     ]);
     const s = buildPlan(q, q.machines.mac, ENV, installed()).find((x) => x.id === "private-skill:_ONE")!;
     if (s.kind !== "copy") throw new Error("copy expected");
@@ -465,6 +467,17 @@ describe("upstream patches", () => {
     }
   });
 
+  test("each fix leaves its file parseable, and the bridge still reads its install root", () => {
+    const tr = new Bun.Transpiler({ loader: "tsx" });
+    const byFile = new Map<string, string>();
+    for (const u of UPSTREAM_PATCHES) {
+      const src = byFile.get(u.relPath) ?? readFileSync(join(import.meta.dir, "..", "..", "LifeOS/install", u.relPath), "utf8");
+      byFile.set(u.relPath, src.replace(u.find, u.replace));
+    }
+    for (const [rel, text] of byFile) expect(() => tr.transformSync(text), rel).not.toThrow();
+    expect(byFile.get("LIFEOS/CODEX/Bridge.ts")).toContain("env.LIFEOS_CODEX_INSTALL_ROOT = INSTALL_ROOT;");
+  });
+
   test("the upstream prompt is the constitution, not the pre-rename system prompt the overlay leaves behind", () => {
     expect(UPSTREAM_PROMPT_REL).toBe("LIFEOS/CONSTITUTION.md");
     expect(existsSync(join(import.meta.dir, "..", "..", "LifeOS/install", UPSTREAM_PROMPT_REL))).toBe(true);
@@ -542,7 +555,7 @@ describe("generated files", () => {
       "generated:CUSTOMIZATIONS/LIFE2/ADDENDUM.md",
       "generated:CUSTOMIZATIONS/LIFE2/SYSTEM_PROMPT.merged.md",
       "generated:PRINCIPAL/PRINCIPAL_IDENTITY.md",
-      "generated:CONFIG/OPERATIONAL_PREFERENCES.md",
+      "generated:CONFIG/PREFERENCES.md",
       "rendered-manifest",
     ]);
     expect(steps.find((s) => s.id === "generated:CUSTOMIZATIONS/LIFE2/zones.json")).toMatchObject({ kind: "render" });

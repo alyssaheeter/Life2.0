@@ -105,11 +105,113 @@ export const SERVICE_COMPONENTS = ["pulse", "worksweep", "derivedsync"] as const
 
 /**
  * Post-install fixes to upstream code, applied to the installed copy only. Each one is removed once upstream ships its
- * own fix (a test reads the payload and fails when `find` is no longer there).
+ * own fix (a test reads the payload and fails when `find` is no longer there). A fix that only removes code replaces it
+ * with a marker comment, because a patch whose replacement is already in the file counts as applied.
  *
- * None at present. statvs-leading-dash-slug was dropped with upstream 10.0, which no longer ships STATVS.
+ * codex-*: the Codex bridge runs hooks for a relocated install. Its hooks get the install's own LIFEOS_DIR, even when
+ * settings name ~/.claude/LIFEOS, and Paths.ts resolves the install root the bridge names when CLAUDE_CONFIG_DIR is
+ * unset (a Codex session carries none).
+ * memory-drift-untracked: a memory file with no ledger head is checked for drift once the ledger has any head, instead
+ * of being treated as pre-genesis forever.
+ * footer-*: no 🗣️ closer line and no 🧠 memory line are required or forced on answers (the principal's request,
+ * 2026-12-12). Security checks and the other format checks are unchanged.
+ * today-no-blockers: Pulse's Today page has no Blockers band (the principal's request, 2026-12-12).
+ *
+ * statvs-leading-dash-slug was dropped with upstream 10.0, which no longer ships STATVS.
  */
-export const UPSTREAM_PATCHES: readonly { id: string; relPath: string; find: string; replace: string }[] = [];
+const DROPPED = (why: string) => `  // Life2 patch: ${why}\n`;
+export const UPSTREAM_PATCHES: readonly { id: string; relPath: string; find: string; replace: string }[] = [
+  {
+    id: "codex-bridge-lifeos-dir",
+    relPath: "LIFEOS/CODEX/Bridge.ts",
+    find: "  env.LIFEOS_DIR ??= LIFEOS_DIR;\n  // every Claude hook",
+    replace: '  env.LIFEOS_DIR ??= LIFEOS_DIR;\n  if (env.LIFEOS_DIR === join(homedir(), ".claude", "LIFEOS")) env.LIFEOS_DIR = LIFEOS_DIR; // Life2 patch\n  // every Claude hook',
+  },
+  {
+    id: "codex-bridge-install-root",
+    relPath: "LIFEOS/CODEX/Bridge.ts",
+    find: '  env.LIFEOS_HARNESS = "codex";\n  env.LIFEOS_SESSION_PROVIDER = "Codex";',
+    replace: '  env.LIFEOS_HARNESS = "codex";\n  env.LIFEOS_CODEX_INSTALL_ROOT = INSTALL_ROOT; // Life2 patch\n  env.LIFEOS_SESSION_PROVIDER = "Codex";',
+  },
+  {
+    id: "codex-paths-install-root",
+    relPath: "LIFEOS/TOOLS/Paths.ts",
+    find: "  if (configDir) {\n    return expandPathFrom(configDir, home);\n  }\n\n  // install.sh derives",
+    replace:
+      "  if (configDir) {\n    return expandPathFrom(configDir, home);\n  }\n\n" +
+      "  // Life2 patch: Codex's bridge knows its installation independently of a data relocation.\n" +
+      "  if (env.LIFEOS_HARNESS === 'codex' && env.LIFEOS_CODEX_INSTALL_ROOT) {\n    return expandPathFrom(env.LIFEOS_CODEX_INSTALL_ROOT, home);\n  }\n\n" +
+      "  // install.sh derives",
+  },
+  {
+    id: "memory-drift-untracked",
+    relPath: "LIFEOS/TOOLS/MemoryWriter.ts",
+    find:
+      "  if (head === undefined) return null; // pre-genesis: nothing to drift from\n" +
+      "  // Same render as CortexLedger verify: redact tombstones filter the head's entries.\n" +
+      "  const folded = parseMemoryContent(head).entries.filter((e) => !ledger.redacted.has(sha256(e)));",
+    replace:
+      "  if (head === undefined && ledger.files.size === 0) return null; // pre-genesis (Life2 patch: an untracked file still drifts)\n" +
+      "  // Same render as CortexLedger verify: redact tombstones filter the head's entries.\n" +
+      "  const folded = head === undefined ? [] : parseMemoryContent(head).entries.filter((e) => !ledger.redacted.has(sha256(e)));",
+  },
+  {
+    id: "footer-formatgate-closer",
+    relPath: "hooks/FormatGate.hook.ts",
+    find: '  if (!CLOSER.test(lines[lines.length - 1])) {\n    return { code: "no-closer", detail: "last visible line is not the 🗣️ closer" };\n  }\n',
+    replace: DROPPED("the 🗣️ closer is optional (2026-12-12)."),
+  },
+  {
+    id: "footer-formatgate-closer-length",
+    relPath: "hooks/FormatGate.hook.ts",
+    find: "  if (spoken.length > CLOSER_MAX_CHARS) {",
+    replace: "  if (CLOSER.test(lines[lines.length - 1]) && spoken.length > CLOSER_MAX_CHARS) { // Life2 patch: only a present closer",
+  },
+  {
+    id: "footer-formatgate-memory-line",
+    relPath: "hooks/FormatGate.hook.ts",
+    find:
+      "  if (opts.memoryDelta && !MEMORY_LINE.test(message)) {\n" +
+      '    return { code: "missing-memory-line", detail: "a memory-delta arrived this turn but no 🧠 MEMORY: line was rendered" };\n  }\n',
+    replace: DROPPED("no 🧠 MEMORY: line is required (2026-12-12)."),
+  },
+  {
+    id: "footer-drift-closer-flag",
+    relPath: "hooks/DriftReminder.hook.ts",
+    find: '  if (!m.closer) out.push("no closer");\n',
+    replace: DROPPED("a missing closer is not flagged (2026-12-12)."),
+  },
+  {
+    id: "footer-drift-closer-nudge-logged",
+    relPath: "hooks/DriftReminder.hook.ts",
+    find: "never type them; 🗣️ closer last (≤${CLOSER_MAX_CHARS} chars — it is spoken aloud), max",
+    replace: "never type them; max",
+  },
+  {
+    id: "footer-drift-closer-nudge",
+    relPath: "hooks/DriftReminder.hook.ts",
+    find: "    : `${opening}; 🗣️ closer last (≤${CLOSER_MAX_CHARS} chars — it is spoken aloud), max",
+    replace: "    : `${opening}; max",
+  },
+  {
+    id: "footer-memory-delta",
+    relPath: "hooks/MemoryDeltaSurface.hook.ts",
+    find: "    out += memoryDeltaBlock(line);\n",
+    replace: "    // Life2 patch: no memory footer is forced (2026-12-12).\n",
+  },
+  {
+    id: "footer-codex-closer",
+    relPath: "LIFEOS/CODEX/Bridge.ts",
+    find: "  if (!new RegExp(`(?:^|\\\\n)🗣️ ${name}: [^\\\\n]+$`).test(msg)) problems.push(`end with a one-line 🗣️ ${name}: closer`);\n",
+    replace: DROPPED("the Codex frame check does not require a closer (2026-12-12)."),
+  },
+  {
+    id: "today-no-blockers",
+    relPath: "LIFEOS/PULSE/Observability/src/app/today/page.tsx",
+    find: "          blockers: <Blockers data={data.blockers} error={[errs.work, errs.achilles, errs.vigil].filter(Boolean).join(\" · \") || undefined} unavailable={gone} sample={blockSample} />,\n",
+    replace: "          blockers: null, // Life2 patch: no Blockers band on Today (2026-12-12)\n",
+  },
+];
 
 /**
  * The upstream system prompt the Life2 addendum is merged into, relative to the config root. Upstream renamed
