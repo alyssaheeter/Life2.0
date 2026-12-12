@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { applyProfile, childEnv, type Runner } from "../tools/ApplyProfile.ts";
 import { pinFileFor, resolvePin } from "../sessions/source.ts";
-import { UPSTREAM_PATCHES, type Env } from "../lib/plan.ts";
+import { type Env } from "../lib/plan.ts";
 import type { Profile } from "../lib/profile.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -62,7 +62,6 @@ const INSTALL_ALL_OK = JSON.stringify({
   services: { targets: [] },
 });
 const CONFIG_MD_REL = "LIFEOS/USER/CUSTOMIZATIONS/SKILLS/LifeOS/Config.md";
-const REFUSE_REL = "LIFEOS/STATVS/lib/refuse.ts";
 const CONFIG_MD = "---\nprovenance: template\n---\n\n| Key | Value | Meaning |\n|-----|-------|---------|\n| `pulse_templates_dir` | `~/.claude/skills/LifeOS/install/USER` | where templates live |\n";
 
 function fakeRunner(
@@ -98,8 +97,7 @@ function fakeRunner(
       if (opts.serviceTargets)
         return { exit: 0, stdout: JSON.stringify({ ok: true, steps: [{ name: "CoreServices", status: "ok" }], services: { targets: ["com.lifeos.people"] } }), stderr: "" };
       mkdirSync(`${cfg}/LIFEOS/USER`, { recursive: true });
-      if (!existsSync(`${cfg}/LIFEOS/LIFEOS_SYSTEM_PROMPT.md`)) put(`${cfg}/LIFEOS/LIFEOS_SYSTEM_PROMPT.md`, "# Upstream\n");
-      if (!existsSync(`${cfg}/${REFUSE_REL}`)) put(`${cfg}/${REFUSE_REL}`, `// upstream\n${UPSTREAM_PATCHES[0].find}\n`);
+      if (!existsSync(`${cfg}/LIFEOS/CONSTITUTION.md`)) put(`${cfg}/LIFEOS/CONSTITUTION.md`, "# Upstream\n");
       // Like ScaffoldUser: copies the template only when it is missing.
       if (opts.configMd && !existsSync(`${cfg}/${CONFIG_MD_REL}`)) put(`${cfg}/${CONFIG_MD_REL}`, CONFIG_MD);
       return { exit: 0, stdout: INSTALL_ALL_OK, stderr: "" };
@@ -169,8 +167,6 @@ describe("apply", () => {
     expect(overlay).toEqual({ env: { LIFEOS_CONFIG_DIR: `${home}/life2-data` }, preferences: { statusline: { weather: false } } });
     const end = settings.hooks.SessionEnd;
     expect(end.filter((e: any) => e.hooks[0].command === `${cfg}/hooks/life2/SessionReceipt.hook.ts`)).toHaveLength(1);
-    expect(readFileSync(`${cfg}/${REFUSE_REL}`, "utf8")).toBe(`// upstream\n${UPSTREAM_PATCHES[0].replace}\n`);
-    expect(r.steps.find((s) => s.id === "patch:statvs-leading-dash-slug")?.status).toBe("ok");
     expect(end.at(-1).hooks[0]).toEqual({ type: "command", command: `${cfg}/hooks/life2/SessionReceipt.hook.ts`, timeout: 30, async: true });
 
     const retired = `${cfg}/.retired-life2-20260101-120000/skills`;
@@ -231,7 +227,6 @@ describe("apply", () => {
     expect(readFileSync(`${cfg}/settings.json`, "utf8")).toBe(bytes);
     expect(r.steps.find((s) => s.id === "settings:zoneguard")?.status).toBe("unchanged");
     expect(r.steps.find((s) => s.id === "settings:session-end")?.status).toBe("unchanged");
-    expect(r.steps.find((s) => s.id === "patch:statvs-leading-dash-slug")?.status).toBe("unchanged");
     const end = JSON.parse(readFileSync(`${cfg}/settings.json`, "utf8")).hooks.SessionEnd;
     expect(end.filter((e: any) => e.hooks.some((h: any) => h.command.endsWith("SessionReceipt.hook.ts")))).toHaveLength(1);
     expect(r.steps.find((s) => s.id === "retire:Alpha")?.status).toBe("skipped");
@@ -303,7 +298,7 @@ describe("apply", () => {
     // patch(1) calls belong to the diff steps, which run with no extra environment.
     const steps = calls.map((c, i) => ({ c, e: envs[i]! })).filter(({ c }) => c[0] !== "patch");
     // "run" is pulse-ui-build: `bun run --cwd <Observability> build`.
-    expect(steps.map(({ c }) => c[1]!.split("/").pop())).toEqual(["install.sh", "Services.ts", "InstallAll.ts", "ActivateImports.ts", "run", "Doctor.ts"]);
+    expect(steps.map(({ c }) => c[1]!.split("/").pop())).toEqual(["install.sh", "Services.ts", "InstallAll.ts", "run", "Doctor.ts"]);
     for (const { e } of steps) {
       expect(e.CLAUDE_CONFIG_DIR).toBe(cfg);
       expect(e.LIFEOS_CONFIG_DIR).toBe(`${home}/life2-data`);
@@ -395,6 +390,11 @@ describe("core services and the skill template tree", () => {
     expect(env).toEqual({ PATH: "/bin", OTHER: "kept", HOME: "/t", CLAUDE_CONFIG_DIR: "/t/cfg", LIFEOS_DIR: "/t/cfg/LIFEOS" });
   });
 
+  test("the operator's no-warranty answer reaches the bootstrap; it is consent, not an install path", () => {
+    const env = childEnv({ PATH: "/bin", LIFEOS_ACCEPT_RESPONSIBILITY: "yes", LIFEOS_ACCEPT_RESPONSIBILITY_X: "1" }, {}, "/t");
+    expect(env).toEqual({ PATH: "/bin", LIFEOS_ACCEPT_RESPONSIBILITY: "yes", HOME: "/t" });
+  });
+
   test("a short name in the profile matches its core label", () => {
     const r = run("20260101-120000", true, fakeRunner(), (p) => (p.install.decline_services = ["deriver"]));
     expect(r.services?.declined).toEqual(["com.lifeos.deriver"]);
@@ -418,21 +418,12 @@ describe("core services and the skill template tree", () => {
     expect(r.notes.some((n) => n.includes("deferred to cutover"))).toBe(true);
   });
 
-  test("the scaffolded skill Config.md points at this install's templates, a rerun keeps it, a hand-owned copy is kept", () => {
+  test("the scaffolded skill Config.md is upstream's and is left as scaffolded (10.0 reads its own templates)", () => {
     const r = run("20260101-120000", true, fakeRunner({ configMd: true }));
-    expect(r.steps.find((s) => s.id === "generated:CUSTOMIZATIONS/SKILLS/LifeOS/Config.md")?.status).toBe("ok");
-    const text = readFileSync(`${cfg}/${CONFIG_MD_REL}`, "utf8");
-    expect(text).toContain(`| \`pulse_templates_dir\` | \`${cfg}/skills/LifeOS/install/USER\` |`);
-    expect(text).not.toContain("~/.claude");
-    const r2 = run("20260101-130000", true, fakeRunner({ configMd: true }));
-    expect(r2.steps.map((s) => s.id)).not.toContain("generated:CUSTOMIZATIONS/SKILLS/LifeOS/Config.md");
-    expect(readFileSync(`${cfg}/${CONFIG_MD_REL}`, "utf8")).toBe(text);
-    const owned = text.replace("provenance: template", "provenance: user").replace(`${cfg}/skills`, "/elsewhere");
-    writeFileSync(`${cfg}/${CONFIG_MD_REL}`, owned);
-    const r3 = run("20260101-140000", true, fakeRunner({ configMd: true }));
-    expect(r3.skipped_edited).toContain("CUSTOMIZATIONS/SKILLS/LifeOS/Config.md");
-    expect(readFileSync(`${cfg}/${CONFIG_MD_REL}`, "utf8")).toBe(owned);
+    expect(r.steps.map((s) => s.id)).not.toContain("generated:CUSTOMIZATIONS/SKILLS/LifeOS/Config.md");
+    expect(readFileSync(`${cfg}/${CONFIG_MD_REL}`, "utf8")).toBe(CONFIG_MD);
   });
+
 });
 
 describe("pulse modules, agentsview pin and empty records roots", () => {
@@ -580,21 +571,21 @@ describe("upstream diffs", () => {
     pulse();
     const first = run("20260101-120000", true, withRealPatch());
     expect(diffStep(first)?.status).toBe("ok");
-    const backend = readFileSync(`${cfg}/LIFEOS/PULSE/Dashboard/backend.ts`, "utf8");
+    const backend = readFileSync(`${cfg}/LIFEOS/PULSE/Performance/module.ts`, "utf8");
     expect(backend).toContain('import { getClaudeDir } from "../../TOOLS/Paths"');
     const second = run("20260101-130000", true, withRealPatch());
     expect(diffStep(second)?.status).toBe("unchanged");
-    expect(readFileSync(`${cfg}/LIFEOS/PULSE/Dashboard/backend.ts`, "utf8")).toBe(backend);
+    expect(readFileSync(`${cfg}/LIFEOS/PULSE/Performance/module.ts`, "utf8")).toBe(backend);
   });
   test("a diff that no longer applies is skipped with a note and changes nothing", () => {
     pulse();
-    const file = `${cfg}/LIFEOS/PULSE/Dashboard/backend.ts`;
+    const file = `${cfg}/LIFEOS/PULSE/Performance/module.ts`;
     writeFileSync(file, "// upstream rewrote this file\n");
     const r = run("20260101-120000", true, withRealPatch());
     expect(diffStep(r)).toMatchObject({ status: "skipped" });
     expect(diffStep(r)?.detail).toContain("no longer applies cleanly");
     expect(readFileSync(file, "utf8")).toBe("// upstream rewrote this file\n");
-    expect(readdirSync(`${cfg}/LIFEOS/PULSE/Dashboard`).some((n) => n.endsWith(".rej") || n.endsWith(".orig"))).toBe(false);
+    expect(readdirSync(`${cfg}/LIFEOS/PULSE/Performance`).some((n) => n.endsWith(".rej") || n.endsWith(".orig"))).toBe(false);
   });
   test("a dry run plans the step and runs no patch", () => {
     pulse();

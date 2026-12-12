@@ -1,12 +1,18 @@
 diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
+index a4dca2b..3c3976f 100644
 --- a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
 +++ b/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx
-@@ -26,8 +26,64 @@
+@@ -27,6 +27,8 @@ export interface Project {
    openSession: boolean;
    /** The project ISA's standing, computed server-side at request time; null when there is no ISA. */
    isa?: ProjectIsa | null;
 +  /** The milestone ladder from the project's PROJECT.md, read server-side; null when there is none. */
 +  milestones?: ProjectMilestone[] | null;
+   /** Only on the Apple Apps group (Pulse ISA F48); /apps draws these apps now (F52), so this board no longer does. */
+   app?: AppInfo;
+ }
+@@ -58,6 +60,61 @@ export function installLine(path: string, deploy: string): string {
+   return `cd ${path.split(/\s/)[0]} && ${seg}`;
  }
  
 +export interface ProjectMilestone {
@@ -21,8 +27,8 @@ diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEO
 +const STEP_META: Record<string, { mark: string; className: string }> = {
 +  done: { mark: "✓", className: "text-[var(--ok)]" },
 +  doing: { mark: "●", className: "text-[var(--warn)]" },
-+  todo: { mark: "○", className: "text-ink-3" },
-+  dropped: { mark: "–", className: "text-ink-3 line-through opacity-60" },
++  todo: { mark: "○", className: "text-pewter" },
++  dropped: { mark: "–", className: "text-pewter line-through opacity-60" },
 +};
 +
 +/** The ladder: one line per milestone in file order, with its status mark, id, title and date. */
@@ -34,13 +40,13 @@ diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEO
 +  const done = counted.filter((s) => key(s) === "done").length;
 +  return (
 +    <div className="flex flex-col gap-1">
-+      <div className="text-ink-3 text-[11px] uppercase tracking-wide">
++      <div className="text-pewter text-[11px] uppercase tracking-wide">
 +        Milestones · {done}/{counted.length} done
 +      </div>
 +      <ol className="flex flex-col gap-0.5 text-[12.5px] leading-snug">
 +        {steps.map((s, i) => {
 +          const k = key(s);
-+          const meta = STEP_META[k] ?? { mark: "?", className: "text-ink-3" };
++          const meta = STEP_META[k] ?? { mark: "?", className: "text-pewter" };
 +          const noted = s.status.trim() !== k;
 +          return (
 +            <li
@@ -49,12 +55,12 @@ diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEO
 +              title={[s.stage && `Stage: ${s.stage}`, `Status: ${s.status || "not set"}`, s.doneWhen && `Done when: ${s.doneWhen}`].filter(Boolean).join("\n")}
 +            >
 +              <span className={`shrink-0 w-3 text-center ${meta.className}`}>{meta.mark}</span>
-+              {s.id && <code className="shrink-0 text-ink-3 text-[11px]">{s.id}</code>}
-+              <span className={`min-w-0 truncate ${k === "doing" ? "text-ink-1" : "text-ink-2"} ${k === "dropped" ? "line-through" : ""}`}>
++              {s.id && <code className="shrink-0 text-pewter text-[11px]">{s.id}</code>}
++              <span className={`min-w-0 truncate ${k === "doing" ? "text-halo" : "text-ash"} ${k === "dropped" ? "line-through" : ""}`}>
 +                {s.title}
 +                {noted && <span className="text-[var(--warn)]"> *</span>}
 +              </span>
-+              {s.date && <span className="shrink-0 ml-auto text-ink-3 text-[11px] tabular-nums">{s.date}</span>}
++              {s.date && <span className="shrink-0 ml-auto text-pewter text-[11px] tabular-nums">{s.date}</span>}
 +            </li>
 +          );
 +        })}
@@ -63,23 +69,25 @@ diff --git a/LIFEOS/PULSE/Observability/src/components/ProjectsBoard.tsx b/LIFEO
 +  );
 +}
 +
++
  export interface ProjectIsa {
    path: string;
    template: string;
-@@ -173,6 +229,9 @@
- 
+@@ -208,6 +265,9 @@ export default function ProjectsBoard({ group }: { group: ProjectGroup }) {
              {/* Stack / description */}
-             {p.stack && <div className="text-ink-2 text-sm leading-snug line-clamp-3">{p.stack}</div>}
-+
+             {p.stack && <div className="text-[14px] font-medium text-ash leading-snug line-clamp-3" title={p.stack}>{p.stack}</div>}
+ 
 +            {/* Milestone ladder — only when the project's PROJECT.md has a milestone table */}
 +            {p.milestones && p.milestones.length > 0 && <MilestoneLadder steps={p.milestones} />}
- 
++
              {/* Path + deploy — sensitive (local paths, deploy commands may carry
-                 secrets); marked data-sensitive so Observer mode blurs them. */}
+                 secrets). Observer mode withholds them at the daemon (Pulse ISA F73); data-sensitive is inert. */}
+             {(p.path || (p.deploy && p.deploy !== "—")) && (
 diff --git a/LIFEOS/PULSE/modules/projects.ts b/LIFEOS/PULSE/modules/projects.ts
+index a2485f0..c7b0b3a 100644
 --- a/LIFEOS/PULSE/modules/projects.ts
 +++ b/LIFEOS/PULSE/modules/projects.ts
-@@ -51,8 +51,23 @@
+@@ -59,6 +59,11 @@ export interface Project {
     * no ISA.md there. Optional so the pure parsers stay unchanged; read() fills it.
     */
    isa?: ProjectIsa | null;
@@ -88,6 +96,11 @@ diff --git a/LIFEOS/PULSE/modules/projects.ts b/LIFEOS/PULSE/modules/projects.ts
 +   * request time. null when there is no PROJECT.md or no milestone table there.
 +   */
 +  milestones?: ProjectMilestone[] | null;
+   /** Set only on the Apple Apps group: what the repo builds and what this Mac has installed. */
+   app?: AppInfo;
+ }
+@@ -73,6 +78,17 @@ export interface AppInfo {
+   build?: string | null; // CURRENT_PROJECT_VERSION from an XcodeGen project.yml (F52)
  }
  
 +/** One row of a PROJECT.md milestone table, in file order. */
@@ -100,11 +113,12 @@ diff --git a/LIFEOS/PULSE/modules/projects.ts b/LIFEOS/PULSE/modules/projects.ts
 +  date: string; // the Date cell, "" when blank
 +}
 +
++
  /** One project ISA's template standing and last checkup (ISA 20261012, F4). */
  export interface ProjectIsa {
    path: string; // absolute path of the ISA.md that was read
-@@ -286,9 +301,64 @@
-   return null;
+@@ -428,9 +444,64 @@ export function appsFrom(projects: Project[], installed: InstalledLookup = insta
+   return out;
  }
  
 -/** Attach the ISA standing to every project; a project with no path gets null. */

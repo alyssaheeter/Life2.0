@@ -1,24 +1,24 @@
 diff --git a/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts b/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
-index 23ce601..ddd359b 100644
+index a815cf2..290d199 100644
 --- a/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
 +++ b/LIFEOS/PULSE/Observability/src/lib/palette/nav-manifest.ts
-@@ -10,6 +10,7 @@ import {
-   BookOpen,
+@@ -20,6 +20,7 @@ import {
    Brain,
+   BrainCircuit,
    Briefcase,
 +  BriefcaseBusiness,
+   Building2,
+   CalendarClock,
    Clapperboard,
-   ClipboardCheck,
-   Compass,
-@@ -70,6 +71,8 @@ export const tier1Nav: NavItem[] = [
-   { href: "/life", label: "LIFE", icon: Compass, keywords: ["overview", "today", "snapshot", "dashboard", "rings"] },
-   { href: "/telos", label: "TELOS", icon: Target, keywords: ["goals", "mission", "problems"], module: "telos" },
-   { href: "/work", label: "WORK", icon: FolderKanban, keywords: ["kanban", "sessions", "tasks", "projects", "repos", "sites"], module: "work" },
-+  // Life2 patch pulse-jobs (ADR-041): served by modules/jobs, not a Next page, so no module gate.
-+  { href: "/jobs", label: "JOBS", icon: BriefcaseBusiness, keywords: ["jobs", "job search", "matches", "applications", "resume", "career", "move", "pass"] },
-   { href: "/content", label: "CONTENT", icon: Clapperboard, keywords: ["videos", "pipeline", "conveyor"], module: "content" },
-   { href: "/corpus", label: "CORPUS", icon: BookMarked, keywords: ["published", "writing", "posts", "tweets", "newsletter", "search my content", "opinions", "archive"], module: "corpus" },
-   { href: "/health", label: "HEALTH", icon: Activity, keywords: ["sleep", "fitness"], module: "health" },
+@@ -139,6 +140,8 @@ export const navGroups: NavGroup[] = [
+     accent: SERIES[3],
+     items: [
+       { href: "/work", label: "WORK", icon: FolderKanban, description: "Projects, tasks and sessions", keywords: ["kanban", "sessions", "tasks", "projects", "repos", "sites"], module: "work" },
++      // Life2 patch pulse-jobs (ADR-041): served by modules/jobs, not a Next page, so no module gate.
++      { href: "/jobs", label: "JOBS", icon: BriefcaseBusiness, description: "Job matches to move forward or pass", keywords: ["jobs", "job search", "matches", "applications", "resume", "career", "move", "pass"] },
+       { href: "/apps", label: "APPS", icon: LayoutGrid, description: "Every app we built, and its page", keywords: ["apps", "app store", "my apps", "testflight", "install", "iphone", "mac", "mac apps", "iphone apps", "apple tv", "icons"], module: "projects" },
+       // Bunker sits with Apps: its harnesses check the apps (moved from AI on 2026-12-09 so AI fits a 390 x 844 phone with Assay in it, ISC-858).
+       { href: "/bunker", label: "Bunker", icon: Container, description: "App harnesses and their checks", keywords: ["apps", "chassis", "harness", "probes"], module: "bunker" },
 diff --git a/LIFEOS/PULSE/modules/jobs/csv.ts b/LIFEOS/PULSE/modules/jobs/csv.ts
 new file mode 100644
 index 0000000..d28327a
@@ -247,10 +247,10 @@ index 0000000..3d1ec80
 +  return { ok: true, changed: true, app_id: appId, status };
 +}
 diff --git a/LIFEOS/PULSE/pulse.ts b/LIFEOS/PULSE/pulse.ts
-index 100e40f..a3a34c7 100644
+index 8571840..f889841 100644
 --- a/LIFEOS/PULSE/pulse.ts
 +++ b/LIFEOS/PULSE/pulse.ts
-@@ -89,6 +89,7 @@ let siriModule: any = null
+@@ -99,6 +99,7 @@ let siriModule: any = null
  let gptliveModule: any = null
  let talkModule: any = null
  let personalPagesModule: any = null
@@ -258,7 +258,7 @@ index 100e40f..a3a34c7 100644
  let assistantModule: any = null
  let performanceModule: any = null
  let syslogModule: any = null
-@@ -182,6 +183,14 @@ async function loadModules(config: PulseConfig) {
+@@ -249,6 +250,14 @@ async function loadModules(config: PulseConfig) {
    } catch (err) {
      log("warn", "personal-pages module not available", { error: String(err) })
    }
@@ -272,13 +272,16 @@ index 100e40f..a3a34c7 100644
 +  }
    // Assistant (DA subsystem) is a private module stripped from the public
    // release payload. Existence-check before importing so a fresh public install
-   // boots cleanly and simply omits the /assistant routes. #1419.
-@@ -1078,6 +1087,14 @@ async function main() {
+   // boots cleanly and simply omits the /assistant routes. #1419. withBackendAvailability()
+@@ -1318,6 +1327,17 @@ async function main() {
          if (resp) return resp
        }
  
 +      // Life2 patch: pulse-jobs (ADR-041). /jobs page, /api/jobs/* list and decision.
 +      if (jobsModule && (pathname === "/jobs" || pathname.startsWith("/api/jobs"))) {
++        // Observer mode (10.0) withholds USER content: the tracker is personal, so the page and its list fail closed.
++        const hidden = observerHiddenPage(req, observerActive(req, observerSwitch))
++        if (hidden) return hidden
 +        const sub = pathname === "/jobs" ? "/page" : pathname.slice("/api/jobs".length)
 +        const body = req.method === "POST" ? await req.json().catch(() => ({})) : {}
 +        if (req.method === "POST" && !sub.startsWith("/decision/")) return Response.json({ error: "Not found" }, { status: 404 })

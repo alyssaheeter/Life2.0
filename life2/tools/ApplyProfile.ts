@@ -15,6 +15,7 @@ import {
   mergeDataHome, mergeWeatherOff,
   mergeZoneGuard,
   AGENTSVIEW_VERSION_PATH,
+  UPSTREAM_PROMPT_REL,
   type Env,
   type ServicePlan,
   type Step,
@@ -102,8 +103,12 @@ export function settleServices(probeStdout: string, plan: ServicePlan): ServiceR
   return { core, declined, not_offered: notOffered, deferred_to_cutover: deferred };
 }
 
-/** Inherited variables that would point upstream tools at another install: every LIFEOS_*, PROJECTS_DIR, CLAUDE_CONFIG_DIR. */
-const INHERITED_PATH_VAR = /^(LIFEOS_.*|PROJECTS_DIR|CLAUDE_CONFIG_DIR)$/;
+/**
+ * Inherited variables that would point upstream tools at another install: every LIFEOS_*, PROJECTS_DIR, CLAUDE_CONFIG_DIR.
+ * LIFEOS_ACCEPT_RESPONSIBILITY is kept: it is the operator's own yes to the bootstrap's no-warranty question (upstream
+ * 10.0 refuses to run without a terminal or that answer), never a path.
+ */
+const INHERITED_PATH_VAR = /^(LIFEOS_(?!ACCEPT_RESPONSIBILITY$).*|PROJECTS_DIR|CLAUDE_CONFIG_DIR)$/;
 
 /** A child's environment: the parent's without inherited install paths, then the step's own, then HOME. */
 export function childEnv(parent: Record<string, string | undefined>, step: Record<string, string>, home: string): Record<string, string> {
@@ -427,7 +432,7 @@ export function applyProfile(opts: {
       }
       case "render": {
         if (!expanded) {
-          const prompt = read(`${configRoot}/LIFEOS/LIFEOS_SYSTEM_PROMPT.md`);
+          const prompt = read(`${configRoot}/${UPSTREAM_PROMPT_REL}`);
           if (prompt === null) return { status: "failed", detail: "upstream system prompt not found after install-all" };
           const g = generatedSteps(p, m, env, read, prompt);
           expanded = new Map(g.steps.map((s) => [s.id, s]));
