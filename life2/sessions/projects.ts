@@ -41,6 +41,7 @@ const ID_RE = /^M-[A-Z]{2,4}-\d{2,}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface Milestone {
+  done_when?: string;
   id: string;
   stage: string;
   title: string;
@@ -207,7 +208,7 @@ interface Ladder {
   milestones: Milestone[];
 }
 
-function parseLadder(section: string[] | undefined): Ladder {
+function parseLadder(section: string[] | undefined, includeCriteria: boolean): Ladder {
   if (section === undefined) return { state: "unreadable", milestones: [] };
   const rows = tableLines(section);
   if (rows.length === 0) {
@@ -227,14 +228,14 @@ function parseLadder(section: string[] | undefined): Ladder {
       problems++;
       continue;
     }
-    const [mid, stage, name, , status, date] = cells as [string, string, string, string, string, string];
+    const [mid, stage, name, doneWhen, status, date] = cells as [string, string, string, string, string, string];
     const firstWord = status ? status.split(" ")[0]! : "";
     if (!ID_RE.test(mid) || seen.has(mid) || !STAGES.includes(stage) || !(STATUSES as readonly string[]).includes(firstWord)) {
       problems++;
       continue;
     }
     seen.add(mid);
-    milestones.push({ id: mid, stage, title: name, status: firstWord, unverified: status.includes("[INFERRED"), date: DATE_RE.test(date) ? date : null });
+    milestones.push({ id: mid, stage, title: name, ...(includeCriteria ? { done_when: doneWhen } : {}), status: firstWord, unverified: status.includes("[INFERRED"), date: DATE_RE.test(date) ? date : null });
   }
   return { state: problems ? "unreadable" : "ok", milestones };
 }
@@ -286,11 +287,11 @@ function nextActions(section: string[] | undefined): string[] {
 }
 
 /** Parse one PROJECT.md. Never throws. */
-export function parseProject(slug: string, text: string): Project {
+export function parseProject(slug: string, text: string, { includeCriteria = false } = {}): Project {
   const norm = normaliseNewlines(text);
   const fm = parseFrontmatter(norm);
   const secs = sections(norm.split("\n"));
-  const ladder = parseLadder(secs.get("Milestones"));
+  const ladder = parseLadder(secs.get("Milestones"), includeCriteria);
   const updated = asString(fm.updated);
   const repo = asString(fm.repo);
   const sensitivity = asString(fm.sensitivity).trim();

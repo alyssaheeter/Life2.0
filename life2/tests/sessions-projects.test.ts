@@ -68,6 +68,12 @@ describe("ported reference cases", () => {
     expect([by["M-AA-03"]!.status, by["M-AA-03"]!.date]).toEqual(["done", "2026-09-01"]);
   });
 
+  test("done-when criteria are left out unless asked for, so the golden output is unchanged", () => {
+    expect(parseProject("one", projectText()).milestones.every((m) => !("done_when" in m))).toBe(true);
+    const p = parseProject("one", projectText(), { includeCriteria: true });
+    expect(p.milestones.every((m) => typeof m.done_when === "string")).toBe(true);
+  });
+
   test("test_fill_in_ladder", () => {
     const p = parseProject("one", projectText(null));
     expect([p.ladder_state, p.milestones]).toEqual(["fill-in", []]);
