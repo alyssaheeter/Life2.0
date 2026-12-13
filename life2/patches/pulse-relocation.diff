@@ -1,5 +1,5 @@
 diff --git a/LIFEOS/PULSE/Observability/observability.ts b/LIFEOS/PULSE/Observability/observability.ts
-index 2887bae..66762ef 100644
+index 2887bae..4cc6674 100644
 --- a/LIFEOS/PULSE/Observability/observability.ts
 +++ b/LIFEOS/PULSE/Observability/observability.ts
 @@ -226,7 +226,7 @@ function getDashboardDir(): string {
@@ -19,6 +19,15 @@ index 2887bae..66762ef 100644
 +  identity ??= fsIdentity({ registryTitle, projectsDir: join(getClaudeDir(), "projects") })
    return identity
  }
+ 
+@@ -1448,7 +1448,7 @@ function handleSecurityApi(): Response {
+ // no hostname or token is baked into this SYSTEM file, and the static export ships the page
+ // shell only — none of this real inventory/findings lands in a release.
+ const ATTACK_SURFACE_SNAPSHOT = join(
+-  HOME, ".config", "LIFEOS", "USER", "CUSTOMIZATIONS", "WORKFLOWS", "Shared", "attack-surface.snapshot.json",
++  getClaudeDir(), "LIFEOS", "USER", "CUSTOMIZATIONS", "WORKFLOWS", "Shared", "attack-surface.snapshot.json",
+ )
+ const WORKFLOWS_CONFIG_PATH = workflowsConfigPath(HOME)
  
 @@ -1466,7 +1466,7 @@ function readWorkflowsConfigValue(key: string): string {
  // (`attack_surface_workflow`, `scan_schedule`); these are the names and cadence the shipped scanner uses.

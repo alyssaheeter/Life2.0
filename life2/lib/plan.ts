@@ -228,7 +228,8 @@ export const UPSTREAM_PROMPT_REL = "LIFEOS/CONSTITUTION.md";
  *
  * pulse-relocation: Pulse hard-codes ~/.claude in its backend, modules, jobs and launch template, so Pulse from a
  * side-by-side install reads the primary install. The fix resolves the config root through LIFEOS/TOOLS/Paths.ts
- * (getClaudeDir) and $LIFEOS_DIR, so a relocated install runs its own Pulse.
+ * (getClaudeDir) and $LIFEOS_DIR, so a relocated install runs its own Pulse. It also reads the attack-surface
+ * snapshot through the install's LIFEOS/USER link instead of ~/.config/LIFEOS, which Life2 never creates (ADR-046).
  *
  * pulse-projects-ladder (ADR-034): the Projects card shows only the PROJECTS.md progress cell, clamped to three lines.
  * The fix reads each project's PROJECT.md § Milestones table in the projects module and draws the ladder on the card.
