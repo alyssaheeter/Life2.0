@@ -228,7 +228,8 @@ export const UPSTREAM_PROMPT_REL = "LIFEOS/CONSTITUTION.md";
  *
  * pulse-relocation: Pulse hard-codes ~/.claude in its backend, modules, jobs and launch template, so Pulse from a
  * side-by-side install reads the primary install. The fix resolves the config root through LIFEOS/TOOLS/Paths.ts
- * (getClaudeDir) and $LIFEOS_DIR, so a relocated install runs its own Pulse.
+ * (getClaudeDir) and $LIFEOS_DIR, so a relocated install runs its own Pulse. It also reads the attack-surface
+ * snapshot through the install's LIFEOS/USER link instead of ~/.config/LIFEOS, which Life2 never creates (ADR-046).
  *
  * pulse-projects-ladder (ADR-034): the Projects card shows only the PROJECTS.md progress cell, clamped to three lines.
  * The fix reads each project's PROJECT.md § Milestones table in the projects module and draws the ladder on the card.
@@ -559,16 +560,22 @@ export function mergeSessionEnd(
 }
 
 /**
- * Sets env.LIFEOS_CONFIG_DIR to the profile's data home. Upstream's settings template hard-codes
- * "$HOME/.config/LIFEOS", which would point every session of a side-by-side install at the other install's data.
- * Idempotent; the input is not modified.
+ * Sets env.LIFEOS_CONFIG_DIR to the profile's data home and env.LIFEOS_DIR to the install's own LIFEOS folder.
+ * Upstream's settings template hard-codes "$HOME/.config/LIFEOS" and "$HOME/.claude/LIFEOS", which would point every
+ * session of a side-by-side install at the other install's data and tools (ADR-044). Idempotent; the input is not modified.
  */
-export function mergeDataHome(settings: Record<string, unknown>, dataHome: string): { settings: Record<string, unknown>; changed: boolean } {
+export function mergeDataHome(
+  settings: Record<string, unknown>,
+  dataHome: string,
+  configRoot: string,
+): { settings: Record<string, unknown>; changed: boolean } {
   const out = structuredClone(settings);
   if (out.env === undefined) out.env = {};
   if (!isObj(out.env)) throw new Error("settings.env must be an object");
-  if (out.env.LIFEOS_CONFIG_DIR === dataHome) return { settings: out, changed: false };
+  const lifeosDir = `${configRoot}/LIFEOS`;
+  if (out.env.LIFEOS_CONFIG_DIR === dataHome && out.env.LIFEOS_DIR === lifeosDir) return { settings: out, changed: false };
   out.env.LIFEOS_CONFIG_DIR = dataHome;
+  out.env.LIFEOS_DIR = lifeosDir;
   return { settings: out, changed: true };
 }
 
@@ -751,7 +758,7 @@ export function buildPlanDetailed(
   });
   steps.push({
     id: "settings:data-home",
-    describe: "point env.LIFEOS_CONFIG_DIR in settings.json at the profile's data home",
+    describe: "point env.LIFEOS_CONFIG_DIR at the data home and env.LIFEOS_DIR at the install in settings.json",
     kind: "settings",
     patch: "data-home",
   });
