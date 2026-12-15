@@ -1,0 +1,19 @@
+title: LifeOS
+description: The Life Operating System
+
+# This repository contains application templates, install-time data, and
+# build output in addition to the public documentation. Keep Jekyll from
+# rendering those directories as site pages.
+exclude:
+  - .github
+  - life2
+  - LifeOS/install/commands
+  - LifeOS/install/skills
+  - LifeOS/install/USER
+  - LifeOS/install/LIFEOS/PULSE
+  - LifeOS/install/LIFEOS/TOOLS
+  - LifeOS/install/LIFEOS/RELAY/worker
+  - LifeOS/install/LIFEOS/REPLAY/core/worker
+
+liquid:
+  error_mode: warn
