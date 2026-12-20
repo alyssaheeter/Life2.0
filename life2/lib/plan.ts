@@ -116,6 +116,9 @@ export const SERVICE_COMPONENTS = ["pulse", "worksweep", "derivedsync"] as const
  * footer-*: no 🗣️ closer line and no 🧠 memory line are required or forced on answers (the principal's request,
  * 2026-12-12). Security checks and the other format checks are unchanged.
  * today-no-blockers: Pulse's Today page has no Blockers band (the principal's request, 2026-12-12).
+ * turn-body-over-cap: the per-prompt turn recorder stops reading `git diff` at its 4 MB cap but then waited for git to
+ * exit, and git was blocked writing to the pipe nobody read, so the hook and git both hung for good and the turn was
+ * never recorded. The fix stops git and returns `too-large`, which is what the cap was meant to record.
  *
  * statvs-leading-dash-slug was dropped with upstream 10.0, which no longer ships STATVS.
  */
@@ -210,6 +213,14 @@ export const UPSTREAM_PATCHES: readonly { id: string; relPath: string; find: str
     relPath: "LIFEOS/PULSE/Observability/src/app/today/page.tsx",
     find: "          blockers: <Blockers data={data.blockers} error={[errs.work, errs.achilles, errs.vigil].filter(Boolean).join(\" · \") || undefined} unavailable={gone} sample={blockSample} />,\n",
     replace: "          blockers: null, // Life2 patch: no Blockers band on Today (2026-12-12)\n",
+  },
+  {
+    id: "turn-body-over-cap",
+    relPath: "LIFEOS/REPLAY/lib/turn.ts",
+    find: '  const [dc, lc] = [await diffP.exited, await listP.exited];\n  if (diff.over) return { status: "too-large", bytes: cap + 1, cap };\n',
+    replace:
+      '  if (diff.over) { diffP.kill(); return { status: "too-large", bytes: cap + 1, cap }; } // Life2 patch: never wait on a git nobody reads\n' +
+      "  const [dc, lc] = [await diffP.exited, await listP.exited];\n",
   },
 ];
 
