@@ -46,17 +46,16 @@ describe("normalizePath", () => {
 
 describe("rulesFrom", () => {
   const profile = { zones: SECRETS } as unknown as Profile;
-  test("always adds <home>/Records and expands ~", () => {
+  test("guards only the configured roots and expands ~", () => {
     const m: Machine = { os: "darwin", records_roots: ["~/Vault/Records"] };
     const r = rulesFrom(profile, m, "/Users/a");
-    expect(r.records_roots).toContain("/Users/a/Records");
-    expect(r.records_roots).toContain("/Users/a/Vault/Records");
+    expect(r.records_roots).toEqual(["/Users/a/Vault/Records"]);
     expect(r.case_insensitive).toBe(true);
   });
-  test("an empty records_roots list still guards <home>/Records and parses", () => {
+  test("an empty records_roots list guards no records and parses", () => {
     const r = rulesFrom(profile, { os: "darwin", records_roots: [] }, "/Users/a");
-    expect(r.records_roots).toEqual(["/Users/a/Records"]);
-    expect(parseRules(JSON.parse(JSON.stringify(r))).records_roots).toEqual(["/Users/a/Records"]);
+    expect(r.records_roots).toEqual([]);
+    expect(parseRules(JSON.parse(JSON.stringify(r))).records_roots).toEqual([]);
   });
   test("case sensitivity follows the OS", () => {
     expect(rulesFrom(profile, { os: "linux", records_roots: [] }, "/home/a").case_insensitive).toBe(false);
@@ -72,7 +71,6 @@ describe("parseRules", () => {
     expect(() => parseRules(null)).toThrow();
     expect(() => parseRules({ ...mac, home: "" })).toThrow();
     expect(() => parseRules({ ...mac, records_roots: "x" })).toThrow();
-    expect(() => parseRules({ ...mac, records_roots: [] })).toThrow();
     expect(() => parseRules({ ...mac, case_insensitive: "yes" })).toThrow();
     const { secret_suffixes: _omit, ...rest } = mac;
     expect(() => parseRules(rest)).toThrow();
