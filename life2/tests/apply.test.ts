@@ -525,14 +525,14 @@ describe("pulse modules, agentsview pin and empty records roots", () => {
     expect(existsSync(PIN())).toBe(false);
   });
 
-  test("an empty records_roots machine prints the note and still guards <home>/Records", () => {
+  test("an empty records_roots machine prints the note and guards no records", () => {
     const p = profile();
     p.machines.mac.records_roots = [];
     const r = applyProfile({ profile: p, machine: p.machines.mac, env: env("20260101-120000"), apply: true, runner: fakeRunner() });
     expect(r.ok).toBe(true);
     expect(r.steps.at(-1)?.detail).toContain("records_roots: none configured on mac");
     const zones = JSON.parse(readFileSync(`${cfg}/LIFEOS/USER/CUSTOMIZATIONS/LIFE2/zones.json`, "utf8"));
-    expect(zones.records_roots).toEqual([`${home}/Records`]);
+    expect(zones.records_roots).toEqual([]);
   });
 
   test("the pin write is guarded: a USER symlink into a protected root is refused", () => {

@@ -34,7 +34,8 @@ const ALLOW: Decision = { decision: "allow" };
 export function rulesFrom(p: Profile, m: Machine, home: string): ZoneRules {
   const roots: string[] = [];
   const seen = new Set<string>();
-  for (const r of [...m.records_roots, `${home}/Records`]) {
+  // Only configured roots are guarded (ADR-060): a machine with none has no Zone 3.
+  for (const r of m.records_roots) {
     const x = expandHome(r, home);
     const key = x.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     if (seen.has(key)) continue;
@@ -64,8 +65,7 @@ export function parseRules(raw: unknown): ZoneRules {
     if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || x === ""))
       issues.push(`${k} must be an array of non-empty strings`);
     else if (k === "records_roots") {
-      if (v.length === 0) issues.push("records_roots must not be empty");
-      else if (v.some((x) => !absolute(x))) issues.push("records_roots must be absolute paths");
+      if (v.some((x) => !absolute(x))) issues.push("records_roots must be absolute paths");
     }
   }
   if (typeof o.case_insensitive !== "boolean") issues.push("case_insensitive must be a boolean");
