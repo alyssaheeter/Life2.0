@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseProjects } from "../../LifeOS/install/LIFEOS/PULSE/modules/projects.ts";
 import { buildEvidence, buildLedger, type LedgerConfig } from "../sessions/ledger.ts";
 import { parseProject, type Project } from "../sessions/projects.ts";
-import { REGISTRY_BANNER, renderRegistry, renderRetired } from "../sessions/registry.ts";
+import { REGISTRY_BANNER, renderRegistry, renderRetired, statusLabel } from "../sessions/registry.ts";
 import type { SessionRow, SourceResult } from "../sessions/source.ts";
 
 const TODAY = "2026-11-28";
@@ -88,7 +88,7 @@ describe("renderRegistry follows Pulse's Projects tab contract", () => {
     );
   });
   test("no ladder and an unfinished ladder never show 0/0 or 0%", () => {
-    expect(by("Beta").stack.startsWith("Steps: ladder needs [FILL-IN] · ")).toBe(true);
+    expect(by("Beta").stack.startsWith("Paused · Steps: ladder needs [FILL-IN] · ")).toBe(true);
     expect(by("Gamma").stack.startsWith("Steps: ladder needs [FILL-IN] · ")).toBe(true);
     expect(by("Gamma").stack).not.toContain("Work:");
     const empty = project("empty", { ladder: "| ID | Stage | Milestone | Done when | Status | Date |\n|---|---|---|---|---|---|\n" });
@@ -187,5 +187,34 @@ describe("client-sensitive projects carry Pulse's sensitive marker", () => {
   test("the marker sits outside the bold name, so Pulse's display name is unchanged", () => {
     expect(md).toContain("| **Alpha** 🚨 |");
     expect(parsed.map((p) => p.name).sort()).toEqual(["Alpha", "Beta", "Delta", "Epsilon", "Gamma"]);
+  });
+});
+
+describe("non-active projects lead their Progress cell with their status (ADR-053)", () => {
+  const PARKED = project("parked", { status: "parked" });
+  const HOLD = project("hold", { status: "on-hold" });
+  const COMMENTED = project("commented", { status: "active                    # active | parked | blocked | archived" });
+  const list = [PARKED, ALPHA, HOLD, COMMENTED];
+  const l = buildLedger([], list, TODAY, CFG);
+  const parsed = parseProjects(renderRegistry(l, list));
+  const by = (name: string) => parsed.find((p) => p.name === name)!;
+
+  test("parked and on-hold rows start with Parked and On hold, active rows have no label", () => {
+    expect(by("Parked").stack.startsWith("Parked · Steps")).toBe(true);
+    expect(by("Hold").stack.startsWith("On hold · Steps")).toBe(true);
+    expect(by("Alpha").stack.startsWith("Steps")).toBe(true);
+  });
+  test("a trailing YAML comment does not turn an active project into a labelled one", () => {
+    expect(statusLabel(COMMENTED)).toBeNull();
+    expect(by("Commented").stack.startsWith("Steps")).toBe(true);
+  });
+  test("active projects, the commented one included, come before the labelled ones", () => {
+    expect(parsed.map((p) => p.name)).toEqual(["Alpha", "Commented", "Parked", "Hold"]);
+  });
+  test("other words are shown as written, capitalised; empty and active give no label", () => {
+    expect(statusLabel(project("b", { status: "blocked" }))).toBe("Blocked");
+    expect(statusLabel(project("x", { status: "on_hold" }))).toBe("On hold");
+    expect(statusLabel(project("y", { status: "" }))).toBeNull();
+    expect(statusLabel(project("z", { status: "Active" }))).toBeNull();
   });
 });

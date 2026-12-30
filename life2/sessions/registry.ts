@@ -22,7 +22,22 @@ const RETIRED = ["archived", "retired"];
 const TITLE_MAX = 48;
 const FLAG_WORDS: Record<string, string> = { parallel_work: "parallel work", repeat_start: "repeat start", state_drift: "state drift" };
 
-export const isRetired = (p: Project): boolean => RETIRED.includes(p.status.trim().toLowerCase());
+/** The status word, lowercased: the first word, so a trailing YAML comment ("active  # active | parked") is ignored. */
+const statusWord = (p: Project): string => (p.status.trim().split(/\s+/)[0] ?? "").toLowerCase();
+
+export const isRetired = (p: Project): boolean => RETIRED.includes(statusWord(p));
+const isActive = (p: Project): boolean => statusWord(p) === "active";
+
+/**
+ * The label a non-active live project's Progress cell starts with (ADR-053): "Parked", "On hold", "Blocked"; any other
+ * word is shown capitalised, with - and _ as spaces. Active and empty statuses have none.
+ */
+export function statusLabel(p: Project): string | null {
+  const w = statusWord(p);
+  if (!w || w === "active") return null;
+  const words = w.replace(/[-_]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : null;
+}
 
 /** Pulse's sensitive marker (LIFEOS/PULSE/modules/projects.ts, deriveBadges). */
 export const SENSITIVE_MARK = "\u{1F6A8}";
@@ -49,9 +64,11 @@ function money(micro: number): string {
   return `$${(micro / 1_000_000).toFixed(2)}`;
 }
 
-/** The description cell: Steps · Now · Next · Last moved · Flags · Cost · silent or stale computers · Work. */
+/** The description cell: status (when not active) · Steps · Now · Next · Last moved · Flags · Cost · silent or stale computers · Work. */
 export function metricLine(pp: ProjectProgress, project: Project, l: Ledger): string {
   const parts: string[] = [];
+  const label = statusLabel(project);
+  if (label) parts.push(label);
   if (project.ladder_state === "ok" && pp.steps_total > 0) parts.push(`Steps ${pp.steps_done}/${pp.steps_total}`);
   else if (project.ladder_state === "ok" && pp.steps_dropped > 0) parts.push("Steps: all dropped");
   else if (project.ladder_state === "ok" || project.ladder_state === "none") parts.push("Steps: no ladder");
@@ -98,7 +115,7 @@ function table(title: string, list: Project[], l: Ledger, prefix: string): strin
 /** The whole USER/PROJECTS.md: one row per project that is not retired, active ones first. */
 export function renderRegistry(l: Ledger, projects: Project[], opts: { projectsRel?: string } = {}): string {
   const live = projects.filter((p) => !isRetired(p));
-  const ordered = [...live.filter((p) => p.status.trim().toLowerCase() === "active"), ...live.filter((p) => p.status.trim().toLowerCase() !== "active")];
+  const ordered = [...live.filter(isActive), ...live.filter((p) => !isActive(p))];
   return table("Projects", ordered, l, opts.projectsRel ?? DEFAULT_PROJECTS_REL);
 }
 
