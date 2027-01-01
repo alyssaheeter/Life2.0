@@ -34,7 +34,7 @@ const ALLOW: Decision = { decision: "allow" };
 export function rulesFrom(p: Profile, m: Machine, home: string): ZoneRules {
   const roots: string[] = [];
   const seen = new Set<string>();
-  // Only configured roots are guarded (ADR-060): a machine with none has no Zone 3.
+  // Only configured roots are guarded (ADR-062): a machine with none has no Zone 3.
   for (const r of m.records_roots) {
     const x = expandHome(r, home);
     const key = x.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();

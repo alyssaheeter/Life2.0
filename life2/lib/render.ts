@@ -57,7 +57,7 @@ function healthRule(h: HealthPolicy): string {
 function zone3Rule(guarded: boolean): string {
   return guarded
     ? "1. Zone 3: never open files under the records roots. Path, filename, size and hash only. ZoneGuard enforces this. Never route around a ZoneGuard denial."
-    : "1. Zone 3: no records roots are protected on this machine (ADR-060). Never route around a ZoneGuard denial.";
+    : "1. Zone 3: no records roots are protected on this machine (ADR-062). Never route around a ZoneGuard denial.";
 }
 
 function sharedRules(archive: string, health: HealthPolicy, guarded: boolean): string {
